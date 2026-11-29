@@ -24,7 +24,10 @@ export default async function Recruiter({ searchParams }: { searchParams: Promis
         <p className="mt-3">{company ? company.brandName : "No organization assigned"}</p>
         {verified && <span className="role">Verified HR</span>}
       </section>
-      {verified && <Link href="/hr/review" className="button button-outline justify-self-start">Review submitted letters</Link>}
+      {verified && <div className="actions">
+        <Link href="/hr/review" className="button button-outline">Review submitted letters</Link>
+        <Link href="/hr/lookup" className="button button-outline">Look up a candidate</Link>
+      </div>}
       {verified && <section className="card stack">
         <h2>Issue a signed offer</h2>
         {params.error && <p role="alert" className="error">The offer couldn’t be issued. Check the dates and compensation, then try again.</p>}

@@ -31,7 +31,10 @@ export default async function Candidate() {
       </section>
       <section className="card stack">
         <h2>My offers</h2>
-        <Link href="/candidate/upload" className="button button-outline justify-self-start">Upload an offer</Link>
+        <div className="actions">
+          <Link href="/candidate/upload" className="button button-outline">Upload an offer</Link>
+          <Link href="/candidate/privacy" className="button button-outline">Manage privacy</Link>
+        </div>
         {offers.length ? <ul className="data-list">{offers.map((offer) => {
           const result = fraudSignals.safeParse(offer.fraudSignals);
           return (
