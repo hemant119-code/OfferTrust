@@ -6,7 +6,7 @@ Students can receive several recruitment offers in one placement cycle. Candidat
 
 The [hackathon app](apps/hackathon) runs in a single Next.js project with Prisma, PostgreSQL and Auth.js. It connects recruiters to approved companies, creates signed offer letters with QR codes and lets anyone verify a signed record by OfferTrust ID.
 
-**Vercel project** [offertrust-hackathon](https://vercel.com/hsalpha-code/offertrust-hackathon). Database and live demo status are tracked below.
+**Live shell** [offertrust-hackathon.vercel.app](https://offertrust-hackathon.vercel.app). Sign-in and signed offer lookup are available locally. The Vercel deployment needs a database connection after Neon Marketplace approval.
 
 ### Run the hackathon app
 
