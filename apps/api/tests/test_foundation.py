@@ -1,10 +1,11 @@
 import pyotp
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
 from offertrust import audit
 from offertrust.db import session
 from offertrust.main import app
 from offertrust.models import Audit
-from sqlalchemy import select
 
 
 def test_audit_detects_mutation():
