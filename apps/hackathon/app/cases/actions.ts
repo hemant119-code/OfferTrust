@@ -20,6 +20,10 @@ async function serializable(work: (transaction: Prisma.TransactionClient) => Pro
   }
 }
 
+/**
+ * Any signed-in user, including blacklisted ones, rate limited to 10 per minute. Records a reply only when the
+ * caller is the subject of the investigation and its response window is open.
+ */
 export async function respondToCase(investigationId: string, form: FormData) {
   const user = await requireUser(undefined, { allowBlacklisted: true });
   const text = explanation.safeParse(form.get("explanation") ?? "");
@@ -27,18 +31,28 @@ export async function respondToCase(investigationId: string, form: FormData) {
   if (!allowRequest(`case-reply:${user.id}`, 10, 60_000)) redirect("/cases?error=state");
   const done = await serializable(async (transaction) => {
     const current = await transaction.investigation.findUnique({
-      where: { id: investigationId }, select: { subjectType: true, subjectRef: true, status: true, responseDueAt: true },
+      where: { id: investigationId },
+      select: { subjectType: true, subjectRef: true, status: true, responseDueAt: true },
     });
     if (!current || !isSubject(user, current) || !canRespond(current)) return false;
-    await transaction.subjectResponse.create({ data: { investigationId, responderId: user.id, explanation: text.data } });
+    await transaction.subjectResponse.create({
+      data: { investigationId, responderId: user.id, explanation: text.data },
+    });
     await appendAudit(transaction, {
-      actorId: user.id, entityType: "INVESTIGATION", entityId: investigationId, action: "SUBJECT_RESPONDED",
+      actorId: user.id,
+      entityType: "INVESTIGATION",
+      entityId: investigationId,
+      action: "SUBJECT_RESPONDED",
     });
     return true;
   });
   redirect(done ? "/cases?replied=1" : "/cases?error=state");
 }
 
+/**
+ * Any signed-in user, including blacklisted ones, rate limited to 5 per minute. Only the subject of an active
+ * blacklist entry may appeal, and only one appeal per entry can be pending at a time.
+ */
 export async function fileAppeal(entryId: string, form: FormData) {
   const user = await requireUser(undefined, { allowBlacklisted: true });
   const text = explanation.safeParse(form.get("explanation") ?? "");
@@ -47,13 +61,21 @@ export async function fileAppeal(entryId: string, form: FormData) {
   const done = await serializable(async (transaction) => {
     const entry = await transaction.blacklistEntry.findUnique({
       where: { id: entryId },
-      select: { investigationId: true, subjectType: true, subjectRef: true, status: true,
-        appeals: { where: { status: "PENDING" }, select: { id: true } } },
+      select: {
+        investigationId: true,
+        subjectType: true,
+        subjectRef: true,
+        status: true,
+        appeals: { where: { status: "PENDING" }, select: { id: true } },
+      },
     });
     if (!entry || entry.status !== "ACTIVE" || entry.appeals.length || !isSubject(user, entry)) return false;
     await transaction.appeal.create({ data: { entryId, appellantId: user.id, explanation: text.data } });
     await appendAudit(transaction, {
-      actorId: user.id, entityType: "INVESTIGATION", entityId: entry.investigationId, action: "APPEAL_FILED",
+      actorId: user.id,
+      entityType: "INVESTIGATION",
+      entityId: entry.investigationId,
+      action: "APPEAL_FILED",
     });
     return true;
   });

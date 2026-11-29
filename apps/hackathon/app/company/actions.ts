@@ -10,11 +10,16 @@ import { db } from "@/lib/db";
 import { organizationChecks, organizationDetails } from "@/lib/organizations";
 import { allowRequest } from "@/lib/rate-limit";
 
+/**
+ * Company admin without a company. Creates a PENDING company whose domain matches the admin's email and links
+ * the admin in one transaction; the companyId: null guard stops a second registration from a parallel request.
+ */
 export async function registerCompany(form: FormData) {
   const user = await requireUser("COMPANY_ADMIN");
   if (user.companyId) redirect("/company");
   const parsed = organizationDetails.safeParse(Object.fromEntries(form));
-  if (!parsed.success || !organizationChecks(parsed.data, user.email).domain) redirect("/company?error=details");
+  if (!parsed.success || !organizationChecks(parsed.data, user.email).domain)
+    redirect("/company?error=details");
   try {
     await db.$transaction(async (transaction) => {
       const company = await transaction.company.create({ data: parsed.data });
@@ -34,9 +39,16 @@ export async function registerCompany(form: FormData) {
 
 export type InviteState = { error?: string; url?: string };
 
+/**
+ * Company admin of a verified company, rate limited to 10 per minute. Issues a 24-hour invite link for an
+ * official-domain email. Only the SHA-256 of the token is stored, and re-inviting replaces the old token.
+ */
 export async function inviteRecruiter(_state: InviteState, form: FormData): Promise<InviteState> {
   const user = await requireUser("COMPANY_ADMIN");
-  const email = z.email().max(254).safeParse(String(form.get("email") ?? "").toLowerCase());
+  const email = z
+    .email()
+    .max(254)
+    .safeParse(String(form.get("email") ?? "").toLowerCase());
   if (!email.success || !user.companyId) return { error: "Enter a recruiter’s company email address." };
   if (!allowRequest(`invite:${user.id}`, 10, 60_000)) return { error: "Try again in a minute." };
   const company = await db.company.findFirst({
@@ -48,7 +60,11 @@ export async function inviteRecruiter(_state: InviteState, form: FormData): Prom
     return { error: "An account already exists for that email." };
   }
   const token = randomBytes(32).toString("base64url");
-  const invite = { tokenHash: sha256(Buffer.from(token)), expiresAt: new Date(Date.now() + 86_400_000), claimedAt: null };
+  const invite = {
+    tokenHash: sha256(Buffer.from(token)),
+    expiresAt: new Date(Date.now() + 86_400_000),
+    claimedAt: null,
+  };
   await db.recruiterInvite.upsert({
     where: { companyId_email: { companyId: company.id, email: email.data } },
     update: invite,

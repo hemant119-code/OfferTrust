@@ -1,14 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
-  caseActions, canRespond, decisionReady, isSubject, matchBlacklist, normalizeIdentifier, publicLabel, type CaseState,
+  caseActions,
+  canRespond,
+  decisionReady,
+  isSubject,
+  matchBlacklist,
+  normalizeIdentifier,
+  publicLabel,
+  type CaseState,
 } from "../lib/investigation-rules";
 
 const now = new Date("2026-11-29T10:00:00Z");
 const later = new Date("2026-12-06T10:00:00Z");
 const earlier = new Date("2026-11-28T10:00:00Z");
 const base: CaseState = {
-  status: "UNDER_INVESTIGATION", subjectType: "RECRUITER", responseDueAt: null, responseSkipReason: null,
-  responseCount: 0, approverIds: [], reporterIds: ["reporter"],
+  status: "UNDER_INVESTIGATION",
+  subjectType: "RECRUITER",
+  responseDueAt: null,
+  responseSkipReason: null,
+  responseCount: 0,
+  approverIds: [],
+  reporterIds: ["reporter"],
 };
 
 describe("identifier normalization and masking", () => {
@@ -37,16 +49,26 @@ describe("identifier normalization and masking", () => {
       { subjectType: "DOCUMENT" as const, subjectRef: "f".repeat(64) },
     ];
     const letter = "Call +91 98765 43210 or visit www.acme-careers.co. Pay to Pay.Now@ybl";
-    expect(matchBlacklist({ text: letter, emails: [], digest: "0".repeat(64) }, entries).map(({ subjectType }) => subjectType))
-      .toEqual(["DOMAIN", "PHONE", "UPI"]);
-    expect(matchBlacklist({ text: "Visit notacme-careers.com", emails: [], digest: "f".repeat(64) }, entries)
-      .map(({ subjectType }) => subjectType)).toEqual(["DOCUMENT"]);
+    expect(
+      matchBlacklist({ text: letter, emails: [], digest: "0".repeat(64) }, entries).map(
+        ({ subjectType }) => subjectType,
+      ),
+    ).toEqual(["DOMAIN", "PHONE", "UPI"]);
+    expect(
+      matchBlacklist({ text: "Visit notacme-careers.com", emails: [], digest: "f".repeat(64) }, entries).map(
+        ({ subjectType }) => subjectType,
+      ),
+    ).toEqual(["DOCUMENT"]);
   });
 });
 
 describe("investigation state machine", () => {
   it("requires a reply opportunity before a platform user can be blacklisted", () => {
-    expect(caseActions(base, "admin-a", now)).toMatchObject({ requestResponse: true, approve: false, skipResponse: false });
+    expect(caseActions(base, "admin-a", now)).toMatchObject({
+      requestResponse: true,
+      approve: false,
+      skipResponse: false,
+    });
     const waiting = { ...base, status: "AWAITING_RESPONSE" as const, responseDueAt: later };
     expect(caseActions(waiting, "admin-a", now)).toMatchObject({ approve: false, closeWindow: true });
     expect(canRespond(waiting, now)).toBe(true);
@@ -58,8 +80,15 @@ describe("investigation state machine", () => {
 
   it("lets external identifiers proceed only after recording why there is no reply", () => {
     const external = { ...base, subjectType: "UPI" as const };
-    expect(caseActions(external, "admin-a", now)).toMatchObject({ requestResponse: false, skipResponse: true, approve: false });
-    expect(caseActions({ ...external, responseSkipReason: "Scam UPI ID, no account holder" }, "admin-a", now).approve).toBe(true);
+    expect(caseActions(external, "admin-a", now)).toMatchObject({
+      requestResponse: false,
+      skipResponse: true,
+      approve: false,
+    });
+    expect(
+      caseActions({ ...external, responseSkipReason: "Scam UPI ID, no account holder" }, "admin-a", now)
+        .approve,
+    ).toBe(true);
   });
 
   it("needs two distinct admins and excludes anyone who filed a report", () => {

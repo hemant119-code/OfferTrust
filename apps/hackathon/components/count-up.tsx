@@ -26,7 +26,14 @@ export function Stat({ value, label, note }: { value: number | string; label: st
   return (
     <div className="card stat">
       <span className="stat-value">
-        {typeof value === "number" ? <><CountUp value={value} /><span className="sr-only">{value}</span></> : value}
+        {typeof value === "number" ? (
+          <>
+            <CountUp value={value} />
+            <span className="sr-only">{value}</span>
+          </>
+        ) : (
+          value
+        )}
       </span>
       <span className="stat-label">{label}</span>
       {note && <small className="muted">{note}</small>}

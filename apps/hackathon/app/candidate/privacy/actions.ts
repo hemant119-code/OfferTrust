@@ -11,15 +11,33 @@ import { db } from "@/lib/db";
 const path = "/candidate/privacy";
 const grantOptions = z.object({
   days: z.coerce.number().int().min(1).max(30),
-  offerIds: z.array(z.cuid()).max(100).transform((ids) => [...new Set(ids)]),
+  offerIds: z
+    .array(z.cuid())
+    .max(100)
+    .transform((ids) => [...new Set(ids)]),
 });
 
-async function grantAccess(transaction: Prisma.TransactionClient, input: {
-  candidateId: string; companyId: string; scope: Visibility; purpose: string; days: number; offerIds: string[];
-}) {
+/**
+ * Creates a time-limited consent grant for a verified company, optionally scoped to the candidate's own active
+ * offers. Any live grant to the same company is revoked first, and the audit event is written in the same transaction.
+ */
+async function grantAccess(
+  transaction: Prisma.TransactionClient,
+  input: {
+    candidateId: string;
+    companyId: string;
+    scope: Visibility;
+    purpose: string;
+    days: number;
+    offerIds: string[];
+  },
+) {
   const { days, ...data } = input;
   const now = new Date();
-  const company = await transaction.company.findFirst({ where: { id: data.companyId, status: "VERIFIED" }, select: { id: true } });
+  const company = await transaction.company.findFirst({
+    where: { id: data.companyId, status: "VERIFIED" },
+    select: { id: true },
+  });
   if (!company) return false;
   if (data.offerIds.length) {
     const count = await transaction.offer.count({
@@ -28,14 +46,23 @@ async function grantAccess(transaction: Prisma.TransactionClient, input: {
     if (count !== data.offerIds.length) return false;
   }
   await transaction.consentGrant.updateMany({
-    where: { candidateId: data.candidateId, companyId: data.companyId, revokedAt: null, expiresAt: { gt: now } },
+    where: {
+      candidateId: data.candidateId,
+      companyId: data.companyId,
+      revokedAt: null,
+      expiresAt: { gt: now },
+    },
     data: { revokedAt: now },
   });
   const grant = await transaction.consentGrant.create({
-    data: { ...data, expiresAt: new Date(now.getTime() + days * 86_400_000) }, select: { id: true },
+    data: { ...data, expiresAt: new Date(now.getTime() + days * 86_400_000) },
+    select: { id: true },
   });
   await appendAudit(transaction, {
-    actorId: data.candidateId, entityType: "CONSENT_GRANT", entityId: grant.id, action: "ACCESS_GRANTED",
+    actorId: data.candidateId,
+    entityType: "CONSENT_GRANT",
+    entityId: grant.id,
+    action: "ACCESS_GRANTED",
     metadata: { companyId: data.companyId, scope: data.scope, offerCount: String(data.offerIds.length) },
   });
   return true;
@@ -43,78 +70,110 @@ async function grantAccess(transaction: Prisma.TransactionClient, input: {
 
 export async function saveVisibility(form: FormData) {
   const user = await requireUser("CANDIDATE");
-  const settings = z.object({
-    visibility: z.enum(visibilityOptions), placement: z.literal("on").optional().transform(Boolean),
-    insights: z.literal("on").optional().transform(Boolean),
-  }).safeParse({ visibility: form.get("visibility"), placement: form.get("placement") ?? undefined, insights: form.get("insights") ?? undefined });
+  const settings = z
+    .object({
+      visibility: z.enum(visibilityOptions),
+      placement: z.literal("on").optional().transform(Boolean),
+      insights: z.literal("on").optional().transform(Boolean),
+    })
+    .safeParse({
+      visibility: form.get("visibility"),
+      placement: form.get("placement") ?? undefined,
+      insights: form.get("insights") ?? undefined,
+    });
   if (!settings.success) redirect(`${path}?error=1`);
   await db.candidateProfile.updateMany({
     where: { userId: user.id },
     data: {
-      offerVisibility: settings.data.visibility, shareWithPlacementCell: settings.data.placement,
+      offerVisibility: settings.data.visibility,
+      shareWithPlacementCell: settings.data.placement,
       contributeToInsights: settings.data.insights,
     },
   });
   redirect(`${path}?saved=1`);
 }
 
+/**
+ * Candidate only. Approves or denies a recruiter's pending access request. Approval issues a consent grant
+ * in the same serializable transaction, and a request for HIDDEN scope cannot be approved.
+ */
 export async function decideAccessRequest(id: string, decision: "APPROVED" | "DENIED", form: FormData) {
   const user = await requireUser("CANDIDATE");
-  const input = z.object({ id: z.cuid(), decision: z.enum(["APPROVED", "DENIED"]) }).safeParse({ id, decision });
+  const input = z
+    .object({ id: z.cuid(), decision: z.enum(["APPROVED", "DENIED"]) })
+    .safeParse({ id, decision });
   const options = grantOptions.safeParse({ days: form.get("days"), offerIds: form.getAll("offerIds") });
   if (!input.success || (decision === "APPROVED" && !options.success)) redirect(`${path}?error=1`);
   try {
-    const updated = await db.$transaction(async (transaction) => {
-      const request = await transaction.accessRequest.findFirst({
-        where: { id, candidateId: user.id, status: "PENDING" },
-        select: { scope: true, purpose: true, companyId: true },
-      });
-      if (!request) return false;
-      if (decision === "APPROVED") {
-        if (!options.success || request.scope === "HIDDEN") return false;
-        if (!await grantAccess(transaction, { candidateId: user.id, ...request, ...options.data })) return false;
-      }
-      await transaction.accessRequest.update({
-        where: { id, candidateId: user.id, status: "PENDING" },
-        data: { status: decision, decidedAt: new Date() },
-      });
-      return true;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    const updated = await db.$transaction(
+      async (transaction) => {
+        const request = await transaction.accessRequest.findFirst({
+          where: { id, candidateId: user.id, status: "PENDING" },
+          select: { scope: true, purpose: true, companyId: true },
+        });
+        if (!request) return false;
+        if (decision === "APPROVED") {
+          if (!options.success || request.scope === "HIDDEN") return false;
+          if (!(await grantAccess(transaction, { candidateId: user.id, ...request, ...options.data })))
+            return false;
+        }
+        await transaction.accessRequest.update({
+          where: { id, candidateId: user.id, status: "PENDING" },
+          data: { status: decision, decidedAt: new Date() },
+        });
+        return true;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
     if (!updated) redirect(`${path}?error=1`);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2025", "P2034"].includes(error.code)) redirect(`${path}?error=1`);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2025", "P2034"].includes(error.code))
+      redirect(`${path}?error=1`);
     throw error;
   }
   redirect(`${path}?saved=1`);
 }
 
+/** Candidate only. Grants a verified company access without a prior request, for 1 to 30 days. */
 export async function createConsentGrant(form: FormData) {
   const user = await requireUser("CANDIDATE");
-  const parsed = grantOptions.extend({
-    companyId: z.cuid(), scope: z.enum(consentScopes), purpose: z.string().trim().min(5).max(200),
-  }).safeParse({ ...Object.fromEntries(form), offerIds: form.getAll("offerIds") });
+  const parsed = grantOptions
+    .extend({
+      companyId: z.cuid(),
+      scope: z.enum(consentScopes),
+      purpose: z.string().trim().min(5).max(200),
+    })
+    .safeParse({ ...Object.fromEntries(form), offerIds: form.getAll("offerIds") });
   if (!parsed.success) redirect(`${path}?error=1`);
   try {
-    const granted = await db.$transaction((transaction) => grantAccess(transaction, { candidateId: user.id, ...parsed.data }),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    const granted = await db.$transaction(
+      (transaction) => grantAccess(transaction, { candidateId: user.id, ...parsed.data }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
     if (!granted) redirect(`${path}?error=1`);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") redirect(`${path}?error=1`);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")
+      redirect(`${path}?error=1`);
     throw error;
   }
   redirect(`${path}?saved=1`);
 }
 
+/** Candidate only. Revokes one of their own unrevoked grants and records the revocation in the audit ledger. */
 export async function revokeConsentGrant(id: string) {
   const user = await requireUser("CANDIDATE");
   if (!z.cuid().safeParse(id).success) redirect(`${path}?error=1`);
   const revoked = await db.$transaction(async (transaction) => {
     const changed = await transaction.consentGrant.updateMany({
-      where: { id, candidateId: user.id, revokedAt: null }, data: { revokedAt: new Date() },
+      where: { id, candidateId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
     });
     if (!changed.count) return false;
     await appendAudit(transaction, {
-      actorId: user.id, entityType: "CONSENT_GRANT", entityId: id, action: "ACCESS_REVOKED",
+      actorId: user.id,
+      entityType: "CONSENT_GRANT",
+      entityId: id,
+      action: "ACCESS_REVOKED",
     });
     return true;
   });

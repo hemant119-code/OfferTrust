@@ -16,6 +16,7 @@ export const roleLabels = {
   ADMIN: "Platform admin",
 } satisfies Record<Role, string>;
 
+/** Matches the role's dashboard path or a sub-path; the "/" boundary stops "/hr" from matching "/hrx". */
 export function canAccessDashboard(role: Role, path: string) {
   return path === dashboards[role] || path.startsWith(dashboards[role] + "/");
 }
