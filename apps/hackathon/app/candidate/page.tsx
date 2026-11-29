@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import Link from "next/link";
 import { RiskSummary } from "@/components/risk-summary";
 import { fraudSignals, summarizeRisk } from "@/lib/fraud-rules";
+import { effectiveVerification, statusLabels } from "@/lib/offer-status";
 
 export default async function Candidate() {
   const user = await requireUser("CANDIDATE");
@@ -37,9 +38,9 @@ export default async function Candidate() {
           <li key={offer.offerCode}>
             <strong>{offer.role} · {offer.company.brandName}</strong>
             <p>{money.format(offer.ctc)} CTC · {money.format(offer.fixed)} fixed · {money.format(offer.variable)} variable</p>
-            <p>{offer.offerStatus === "OFFERED" && offer.expiresAt <= new Date() ? "Expired" :
-              offer.verificationStatus.toLowerCase().replaceAll("_", " ")} · {offer.offerStatus.toLowerCase()}</p>
+            <p>{statusLabels[effectiveVerification(offer)]} · {statusLabels[offer.offerStatus]}</p>
             <div className="actions mt-2">
+              <Link className="underline" href={`/candidate/${offer.offerCode}`}>Manage offer</Link>
               <Link className="underline" href={`/verify/${offer.offerCode}`}>Verify {offer.offerCode}</Link>
               <a className="underline" href={`/api/offers/${offer.offerCode}/document`}>Download PDF</a>
             </div>

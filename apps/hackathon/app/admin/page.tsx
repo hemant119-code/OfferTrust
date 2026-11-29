@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { organizationChecks } from "@/lib/organizations";
 import { reviewCompany } from "./actions";
+import { LedgerCheck } from "./ledger-check";
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const user = await requireUser("ADMIN");
@@ -23,6 +24,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   });
   return (
     <Workspace user={user} title="Platform administration">
+      <LedgerCheck />
       <section className="card stack"><h2>Organizations</h2>
         {error && <p className="error" role="alert">The verification could not be recorded. Check the organization’s details.</p>}
         <ul className="data-list">

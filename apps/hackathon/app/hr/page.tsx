@@ -1,10 +1,11 @@
 import { Workspace } from "@/components/workspace";
 import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
-import { issueOffer } from "./actions";
+import { issueOffer, withdrawCompanyOffer } from "./actions";
 import Link from "next/link";
+import { canWithdrawCompanyOffer, statusLabels } from "@/lib/offer-status";
 
-export default async function Recruiter({ searchParams }: { searchParams: Promise<{ error?: string; issued?: string }> }) {
+export default async function Recruiter({ searchParams }: { searchParams: Promise<{ error?: string; issued?: string; withdrawn?: string; withdrawError?: string }> }) {
   const user = await requireUser("HR");
   const params = await searchParams;
   const company = user.companyId && await db.company.findUnique({
@@ -14,7 +15,7 @@ export default async function Recruiter({ searchParams }: { searchParams: Promis
   const verified = company && company.status === "VERIFIED" && company.officialDomains.includes(user.email.split("@")[1]);
   const offers = user.companyId ? await db.offer.findMany({
     where: { companyId: user.companyId, issuedById: user.id },
-    select: { offerCode: true, role: true, candidateName: true, offerStatus: true },
+    select: { offerCode: true, role: true, candidateName: true, offerStatus: true, statusReason: true },
     orderBy: { createdAt: "desc" }, take: 30,
   }) : [];
   return (
@@ -47,11 +48,21 @@ export default async function Recruiter({ searchParams }: { searchParams: Promis
       </section>}
       <section className="card stack">
         <h2>Offers you issued</h2>
+        {params.withdrawn && <p role="status">Offer withdrawn.</p>}
+        {params.withdrawError && <p role="alert" className="error">Check the reason and whether the offer can still be withdrawn.</p>}
         {offers.length ? <ul className="data-list">{offers.map((offer) => (
           <li key={offer.offerCode}>
             <strong>{offer.role} · {offer.candidateName}</strong>
-            <p>{offer.offerCode} · {offer.offerStatus.toLowerCase()}</p>
+            <p>{offer.offerCode} · {statusLabels[offer.offerStatus]}</p>
             <a className="underline" href={`/api/offers/${offer.offerCode}/document`}>Download PDF</a>
+            {offer.statusReason && <p>Withdrawal reason: {offer.statusReason}</p>}
+            {verified && canWithdrawCompanyOffer(offer.offerStatus) && <details className="mt-2">
+              <summary className="cursor-pointer">Withdraw offer</summary>
+              <form action={withdrawCompanyOffer.bind(null, offer.offerCode)} className="stack mt-2">
+                <label>Withdrawal reason <input name="reason" minLength={3} maxLength={500} required /></label>
+                <button className="button button-outline justify-self-start">Confirm withdrawal</button>
+              </form>
+            </details>}
           </li>
         ))}</ul> : <p>Your issued offers will appear here.</p>}
       </section>

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
+import { appendAudit } from "@/lib/audit-ledger";
 
 export async function reviewLetter(offerId: string, decision: "CONFIRMED" | "DENIED", form: FormData) {
   const recruiter = await requireUser("HR");
@@ -45,6 +46,11 @@ export async function reviewLetter(offerId: string, decision: "CONFIRMED" | "DEN
             } },
           } : {}),
         },
+      });
+      await appendAudit(transaction, {
+        actorId: issuer.id, entityType: "OFFER", entityId: offerId,
+        action: decision === "CONFIRMED" ? "LETTER_CONFIRMED" : "LETTER_DENIED",
+        metadata: { verification: decision === "CONFIRMED" ? "VERIFIED" : "REJECTED" },
       });
       return true;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
