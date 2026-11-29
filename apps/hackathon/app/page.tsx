@@ -1,5 +1,6 @@
-import { ArrowRight, FileCheck2, Fingerprint, LockKeyhole, ShieldCheck } from "lucide-react";
+import { ArrowRight, FileCheck2, Fingerprint, LockKeyhole } from "lucide-react";
 import Link from "next/link";
+import { SealAnimation } from "@/components/seal-animation";
 
 export default function Home() {
   return (
@@ -13,10 +14,10 @@ export default function Home() {
             <Link href="/login?as=candidate" className="button button-outline">I’m a candidate</Link>
             <Link href="/login?as=hr" className="button button-outline">I’m hiring</Link>
           </div>
-          <p className="muted mt-4">Asked to pay a fee for a job? <Link href="/report" className="underline">Report it</Link> or check the <Link href="/blacklist" className="underline">public blacklist</Link>.</p>
+          <p className="muted mt-4">Asked to pay a fee for a job? <Link href="/report" className="underline">Report it</Link> or check the <Link href="/blacklist" className="underline">public blacklist</Link>. See <Link href="/insights" className="underline">platform insights</Link>.</p>
         </div>
         <aside className="preview">
-          <ShieldCheck size={36} aria-hidden />
+          <SealAnimation />
           <h2>Know who issued your offer.</h2>
           <p>Check an OfferTrust ID against the issuer’s signed record before you rely on the letter.</p>
         </aside>

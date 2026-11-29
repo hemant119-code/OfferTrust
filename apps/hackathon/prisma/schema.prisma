@@ -95,6 +95,7 @@ model CandidateProfile {
   rollNo                 String?
   skills                 String[]
   shareWithPlacementCell Boolean    @default(true)
+  contributeToInsights   Boolean    @default(false)
   offerVisibility        Visibility @default(EXISTENCE_ONLY)
 }
 

@@ -19,6 +19,7 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
               <div className="hidden sm:flex gap-4">
                 <Link href="/verify" className="underline">Verify</Link>
                 <Link href="/blacklist" className="underline">Blacklist</Link>
+                <Link href="/insights" className="underline">Insights</Link>
                 <Link href="/report" className="underline">Report fraud</Link>
               </div>
               <Link href="/login" className="button button-outline">Sign in</Link>
