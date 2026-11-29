@@ -2,6 +2,8 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { ActionButton } from "@/components/action-button";
+import Loader from "@/components/kokonut/loader";
 import { RiskSummary } from "@/components/risk-summary";
 import { previewLetter, submitLetter, type LetterPreview } from "./actions";
 
@@ -86,9 +88,14 @@ function ConfirmLetter({
             Joining date <input name="joiningDate" type="date" defaultValue={fields.joiningDate} required />
           </label>
         </div>
-        <button className="button justify-self-start" disabled={pending}>
-          {pending ? "Submitting…" : "Submit for verification"}
-        </button>
+        <ActionButton
+          pending={pending}
+          failed={Boolean(state.error)}
+          pendingLabel="Submitting"
+          successLabel="Submitted"
+        >
+          Submit for verification
+        </ActionButton>
       </form>
     </section>
   );
@@ -107,9 +114,21 @@ export function UploadForm({
           Offer letter PDF <input name="letter" type="file" accept="application/pdf,.pdf" required />
         </label>
         <small>Text-based PDFs up to 4 MB. The preview is available for 30 minutes.</small>
-        <button className="button justify-self-start" disabled={pending}>
-          {pending ? "Analyzing PDF…" : "Analyze letter"}
-        </button>
+        <ActionButton
+          pending={pending}
+          failed={Boolean(state.error)}
+          pendingLabel="Analyzing PDF"
+          successLabel="Analyzed"
+        >
+          Analyze letter
+        </ActionButton>
+        {pending && (
+          <Loader
+            size="sm"
+            title="Analyzing your letter"
+            subtitle="Extracting details and checking fraud signals"
+          />
+        )}
         {state.error && (
           <p className="error" role="alert">
             {state.error}

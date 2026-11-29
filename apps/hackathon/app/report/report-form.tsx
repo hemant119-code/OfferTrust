@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
+import { ActionButton } from "@/components/action-button";
 import { submitReport, type ReportState } from "./actions";
 
 const subjects = [
@@ -137,9 +138,14 @@ export function ReportForm({
           <input name="reporterEmail" type="email" required maxLength={254} />
         </label>
       )}
-      <button className="button justify-self-start" disabled={pending}>
-        {pending ? "Submitting…" : "Submit report"}
-      </button>
+      <ActionButton
+        pending={pending}
+        failed={Boolean(state.error)}
+        pendingLabel="Submitting"
+        successLabel="Submitted"
+      >
+        Submit report
+      </ActionButton>
     </form>
   );
 }
