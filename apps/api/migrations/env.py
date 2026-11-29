@@ -1,4 +1,5 @@
 from alembic import context
+
 from offertrust.db import Base, engine
 
 if context.is_offline_mode():

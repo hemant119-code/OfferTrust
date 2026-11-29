@@ -1,6 +1,7 @@
 import rfc8785
 from hypothesis import given
 from hypothesis import strategies as st
+
 from offertrust.db import session
 from offertrust.security import sha
 from offertrust.signing import commit_fields, commitment, new_key, sign, valid
