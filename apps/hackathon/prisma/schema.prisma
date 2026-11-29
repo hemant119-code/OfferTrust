@@ -46,6 +46,9 @@ model Company {
   members           User[]
   offers            Offer[]
   invitations       RecruiterInvite[]
+  consentGrants     ConsentGrant[]
+  accessRequests    AccessRequest[]
+  accessLogs        DataAccessLog[]
   createdAt         DateTime      @default(now())
 }
 
@@ -66,6 +69,11 @@ model User {
   uploadDraft    UploadDraft?
   receivedOffers Offer[]      @relation("CandidateOffers")
   issuedOffers   Offer[]      @relation("IssuedOffers")
+  consentGrants  ConsentGrant[]
+  requestedAccess AccessRequest[] @relation("Requester")
+  receivedAccessRequests AccessRequest[] @relation("AccessSubject")
+  loggedViews    DataAccessLog[] @relation("DataViewer")
+  dataViews      DataAccessLog[] @relation("DataSubject")
 }
 
 enum Visibility {
@@ -143,6 +151,7 @@ model Offer {
   fraudSignals       Json?
   reviewRequest      VerificationRequest?
   fraudCase          FraudCase?
+  accessLogs         DataAccessLog[]
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -170,6 +179,61 @@ model AuditEvent {
   at         DateTime
 
   @@index([entityType, entityId, sequence])
+}
+
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  DENIED
+}
+
+model AccessRequest {
+  id          String              @id @default(cuid())
+  candidateId String
+  candidate   User                @relation("AccessSubject", fields: [candidateId], references: [id], onDelete: Cascade)
+  recruiterId String
+  recruiter   User                @relation("Requester", fields: [recruiterId], references: [id], onDelete: Cascade)
+  companyId   String
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  scope       Visibility
+  purpose     String
+  status      AccessRequestStatus @default(PENDING)
+  decidedAt   DateTime?
+  createdAt   DateTime            @default(now())
+
+  @@index([candidateId, companyId, status])
+}
+
+model ConsentGrant {
+  id          String     @id @default(cuid())
+  candidateId String
+  candidate   User       @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  scope       Visibility
+  offerIds    String[]
+  purpose     String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([candidateId, companyId, revokedAt, expiresAt])
+}
+
+model DataAccessLog {
+  id          String     @id @default(cuid())
+  viewerId    String
+  viewer      User       @relation("DataViewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  candidateId String
+  candidate   User       @relation("DataSubject", fields: [candidateId], references: [id], onDelete: Cascade)
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  offerId     String?
+  offer       Offer?     @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  scope       Visibility
+  at          DateTime   @default(now())
+
+  @@index([candidateId, at])
 }
 
 model UploadDraft {
