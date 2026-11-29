@@ -447,6 +447,21 @@ textarea {
   justify-self: center;
   animation: float 6s ease-in-out infinite;
 }
+.seal-wrap {
+  display: grid;
+  width: 100%;
+  justify-self: center;
+  justify-items: center;
+  gap: 0.75rem;
+}
+.seal-toggle {
+  font-size: 0.85rem;
+}
+/* Set by the pause button: every looping part of the scene holds its current frame. */
+.seal-scene.paused,
+.seal-scene.paused * {
+  animation-play-state: paused !important;
+}
 .seal-scene .paper {
   fill: #fff;
 }

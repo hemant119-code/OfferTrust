@@ -19,6 +19,54 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+  # The release path: real migrations, seed, PostgreSQL integration tests, production build and a browser smoke.
+  hackathon-release:
+    runs-on: ubuntu-latest
+    needs: hackathon
+    defaults:
+      run:
+        working-directory: apps/hackathon
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: offertrust
+          # The seed's fixture text needs a UTF-8 database.
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/offertrust
+      DEMO_MODE: "true"
+      # Throwaway CI-only values; real secrets never appear in this file.
+      DOCUMENT_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      AUTH_SECRET: ci-only-auth-secret-not-used-anywhere-else
+      AUTH_TRUST_HOST: "true"
+      APP_URL: https://offertrust.example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/hackathon/package-lock.json
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      - run: npm run seed
+      # Seeding twice proves it is idempotent.
+      - run: npm run seed
+      - run: npm run test:integration
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/hackathon/playwright-report
   legacy:
     runs-on: ubuntu-latest
     defaults:
@@ -45,3 +93,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Named browser smoke: the homepage loads and shows its main heading (legacy/apps/web/e2e/home.spec.ts).
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

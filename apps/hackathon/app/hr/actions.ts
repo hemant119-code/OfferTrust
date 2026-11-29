@@ -7,9 +7,10 @@ import { requireUser } from "@/lib/access";
 import { encryptBytes, makeOfferCode, sha256, signOffer, type SignedFields } from "@/lib/crypto";
 import { isPrismaError, UNIQUE_VIOLATION, WRITE_CONFLICT } from "@/lib/prisma-errors";
 import { serializableTransaction } from "@/lib/transactions";
-import { createOfferPdf } from "@/lib/offer-pdf";
+import { createOfferPdf, unprintableCharacters } from "@/lib/offer-pdf";
 import { appendAudit } from "@/lib/audit-ledger";
 import { canWithdrawCompanyOffer } from "@/lib/offer-status";
+import { appOrigin } from "@/lib/config";
 
 const amount = z.coerce.number().int().min(0).max(500_000_000);
 const issuance = z.object({
@@ -50,6 +51,17 @@ export async function issueOffer(form: FormData) {
   ) {
     redirect("/hr?error=details");
   }
+  // Never sign a PDF that misprints the candidate's details.
+  const printed = [data.candidateName, data.role, data.location];
+  if ((await unprintableCharacters(printed)).length) redirect("/hr?error=text");
+  // The verification URL is printed in the signed PDF and cannot be fixed later, so refuse to issue
+  // with a missing or non-https APP_URL in production rather than sign a localhost link.
+  let origin: string;
+  try {
+    origin = appOrigin();
+  } catch {
+    redirect("/hr?error=config");
+  }
   const offerCode = makeOfferCode();
   let created = false;
   try {
@@ -67,7 +79,8 @@ export async function issueOffer(form: FormData) {
         company.id !== companyId ||
         company.status !== "VERIFIED" ||
         !company.privateKeyEnc ||
-        !company.officialDomains.includes(issuer.email.split("@")[1])
+        !company.officialDomains.includes(issuer.email.split("@")[1]) ||
+        (await unprintableCharacters([company.brandName])).length
       )
         return false;
 
@@ -86,7 +99,6 @@ export async function issueOffer(form: FormData) {
         currency: "INR",
         documentSha256: null,
       };
-      const origin = process.env.APP_URL ?? "http://localhost:3000";
       const pdf = await createOfferPdf(fields, company, origin);
       // The PDF hash is added before signing, so the signature also covers the exact document bytes.
       fields.documentSha256 = sha256(pdf);

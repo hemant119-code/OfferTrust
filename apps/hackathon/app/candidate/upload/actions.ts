@@ -10,8 +10,9 @@ import { isPrismaError, UNIQUE_VIOLATION, WRITE_CONFLICT } from "@/lib/prisma-er
 import { serializableTransaction } from "@/lib/transactions";
 import { fraudSignals, summarizeRisk, type Signal } from "@/lib/fraud-rules";
 import { analyzeLetter, InvalidLetter } from "@/lib/letter-analysis";
-import { allowRequest } from "@/lib/rate-limit";
+import { allowSharedRequest } from "@/lib/rate-limit";
 import { appendAudit } from "@/lib/audit-ledger";
+import { draftLifetimeMs, purgeExpiredDrafts } from "@/lib/drafts";
 import { minute } from "@/lib/time";
 
 export type LetterPreview = {
@@ -38,7 +39,8 @@ export type LetterPreview = {
  */
 export async function previewLetter(_previous: LetterPreview, form: FormData): Promise<LetterPreview> {
   const user = await requireUser("CANDIDATE");
-  if (!allowRequest(`candidate-pdf:${user.id}`, 12, minute)) return { error: "Try again in a minute." };
+  if (!(await allowSharedRequest(`candidate-pdf:${user.id}`, 12, minute)))
+    return { error: "Try again in a minute." };
   try {
     const letter = await analyzeLetter(form.get("letter"), user);
     if (letter.sameOwnerDocument || letter.signedForOwner) {
@@ -52,8 +54,10 @@ export async function previewLetter(_previous: LetterPreview, form: FormData): P
       documentSketch: letter.sketch,
       recognizedCompanyId: letter.company?.id,
       fraudSignals: letter.signals,
-      expiresAt: new Date(Date.now() + 30 * minute),
+      expiresAt: new Date(Date.now() + draftLifetimeMs),
     };
+    // Abandoned previews (from anyone) are removed here as well as by the daily cron.
+    await purgeExpiredDrafts(db);
     await db.uploadDraft.upsert({
       where: { ownerId: user.id },
       update: { ...data, recognizedCompanyId: data.recognizedCompanyId ?? null },
@@ -110,7 +114,11 @@ export async function submitLetter(
         transaction.uploadDraft.findFirst({ where: { ownerId: user.id, token, expiresAt: { gt: now } } }),
         transaction.company.findUnique({ where: { id: companyId }, select: { status: true } }),
       ]);
-      if (!draft) return "This preview has expired or was replaced. Analyze the PDF again.";
+      if (!draft) {
+        // An expired draft for this owner is deleted now rather than waiting for the next purge.
+        await transaction.uploadDraft.deleteMany({ where: { ownerId: user.id, expiresAt: { lte: now } } });
+        return "This preview has expired or was replaced. Analyze the PDF again.";
+      }
       if (!company) return "Choose a company from the list.";
       const existing = await transaction.offer.findFirst({
         where: {

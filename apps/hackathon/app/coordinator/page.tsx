@@ -25,17 +25,32 @@ export default async function Coordinator() {
       </Workspace>
     );
   }
-  const [institution, students] = await Promise.all([
+  const [institution, registered, sharing] = await Promise.all([
     db.institution.findUnique({ where: { id: user.institutionId }, select: { name: true, city: true } }),
+    // Students who do not share are only counted, never loaded.
+    db.user.count({ where: { institutionId: user.institutionId, role: "CANDIDATE" } }),
     db.user.findMany({
-      where: { institutionId: user.institutionId, role: "CANDIDATE" },
+      where: {
+        institutionId: user.institutionId,
+        role: "CANDIDATE",
+        candidate: { shareWithPlacementCell: true },
+      },
       orderBy: { name: "asc" },
       select: {
         id: true,
         name: true,
-        candidate: { select: { candidateCode: true, shareWithPlacementCell: true } },
+        candidate: { select: { candidateCode: true } },
         // Coordinators see what the student shared: verified offers and their status, never the letter or pay per person.
+        // Only offers this page shows are loaded: trusted ones, and ones needing attention.
         receivedOffers: {
+          where: {
+            OR: [
+              { verificationStatus: "VERIFIED", company: { status: "VERIFIED" } },
+              { verificationStatus: "REJECTED" },
+              { fraudScore: { gte: 60 } },
+              { company: { status: "BLACKLISTED" } },
+            ],
+          },
           orderBy: { createdAt: "desc" },
           select: {
             id: true,
@@ -52,15 +67,19 @@ export default async function Coordinator() {
       },
     }),
   ]);
-  const sharing = students.filter(({ candidate }) => candidate?.shareWithPlacementCell);
-  const verified = sharing.flatMap((student) =>
-    student.receivedOffers
-      .filter(
-        ({ verificationStatus, company }) =>
-          verificationStatus === "VERIFIED" && company.status === "VERIFIED",
-      )
-      .map((offer) => ({ ...offer, student })),
+  // Grouped once per student; later lookups read this map instead of rescanning every offer.
+  const verifiedByStudent = new Map(
+    sharing.map((student) => [
+      student.id,
+      student.receivedOffers
+        .filter(
+          ({ verificationStatus, company }) =>
+            verificationStatus === "VERIFIED" && company.status === "VERIFIED",
+        )
+        .map((offer) => ({ ...offer, student })),
+    ]),
   );
+  const verified = [...verifiedByStudent.values()].flat();
   const flagged = sharing.flatMap((student) =>
     student.receivedOffers
       .filter(
@@ -72,15 +91,12 @@ export default async function Coordinator() {
 
   const best = (offers: typeof verified) =>
     progress.find((status) => offers.some(({ offerStatus }) => offerStatus === status));
-  const placedStudents = sharing.filter((student) =>
-    verified.some((offer) => offer.student.id === student.id && placedStatuses.has(offer.offerStatus)),
-  );
+  const placedOffer = (studentId: string) =>
+    verifiedByStudent.get(studentId)?.find((offer) => placedStatuses.has(offer.offerStatus));
+  const placedStudents = sharing.filter((student) => placedOffer(student.id));
   const withOffer = new Set(verified.map(({ student }) => student.id));
   // One accepted offer per placed student, published only above the same threshold as public insights.
-  const placedPay = placedStudents.map(
-    (student) =>
-      verified.find((offer) => offer.student.id === student.id && placedStatuses.has(offer.offerStatus))!.ctc,
-  );
+  const placedPay = placedStudents.map((student) => placedOffer(student.id)!.ctc);
   const companyCounts = new Map<string, number>();
   for (const { company } of verified)
     companyCounts.set(company.brandName, (companyCounts.get(company.brandName) ?? 0) + 1);
@@ -88,14 +104,14 @@ export default async function Coordinator() {
   return (
     <Workspace user={user} title="Placement workspace">
       <p className="intro !my-0">
-        {institution?.name} · {institution?.city}. Figures include only the {sharing.length} of{" "}
-        {students.length} registered students who share their offers with the placement cell.
+        {institution?.name} · {institution?.city}. Figures include only the {sharing.length} of {registered}{" "}
+        registered students who share their offers with the placement cell.
       </p>
       <section className="stat-grid" aria-label="Placement summary">
         <Stat
           value={sharing.length}
           label="Students sharing"
-          note={`${students.length - sharing.length} not sharing`}
+          note={`${registered - sharing.length} not sharing`}
         />
         <Stat value={withOffer.size} label="With a verified offer" />
         <Stat
@@ -184,7 +200,7 @@ export default async function Coordinator() {
             </thead>
             <tbody>
               {sharing.map((student) => {
-                const offers = verified.filter((offer) => offer.student.id === student.id);
+                const offers = verifiedByStudent.get(student.id) ?? [];
                 const step = best(offers);
                 return (
                   <tr key={student.id}>

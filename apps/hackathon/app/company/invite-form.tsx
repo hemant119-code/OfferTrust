@@ -21,6 +21,10 @@ export function InviteForm() {
           {state.error}
         </p>
       )}
+      {/* Always rendered, so screen readers announce the link when it appears (WCAG 4.1.3). */}
+      <div role="status" aria-live="polite">
+        {state.url && <p>Invitation link created.</p>}
+      </div>
       {state.url && (
         <label>
           Send this single-use link to the recruiter. It expires in 24 hours.

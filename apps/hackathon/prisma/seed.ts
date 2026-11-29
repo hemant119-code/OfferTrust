@@ -6,6 +6,7 @@ import { createOfferPdf } from "../lib/offer-pdf";
 import { demoPdf, demoSamples } from "../lib/demo-samples";
 import { extractOfferFields, reviewRules, summarizeRisk, templateSketch } from "../lib/fraud-rules";
 import { appendAudit } from "../lib/audit-ledger";
+import { normalizeIdentifier, publicLabel } from "../lib/investigation-rules";
 
 const db = new PrismaClient();
 const day = 86_400_000;
@@ -148,12 +149,13 @@ async function seed() {
     const institutionId = role === "CANDIDATE" || role === "COORDINATOR" ? northfield.id : undefined;
     await db.user.upsert({
       where: { email },
-      update: {},
+      update: { isDemo: true },
       create: {
         name,
         email,
         role,
         passwordHash,
+        isDemo: true,
         companyId,
         institutionId,
         ...(role === "CANDIDATE"
@@ -377,7 +379,12 @@ async function seedInvestigations(candidate: User) {
   const now = Date.now();
   let reportIndex = 0;
 
-  for (const [caseIndex, item] of seedCases.entries()) {
+  for (const [caseIndex, seedItem] of seedCases.entries()) {
+    // Store identifiers in the same normalized form the report form and blacklist lookup use.
+    const subjectRef =
+      normalizeIdentifier(seedItem.subjectType, seedItem.subjectRef.replace(/^sha256:/, "")) ??
+      seedItem.subjectRef;
+    const item = { ...seedItem, subjectRef };
     const exists = await db.investigation.findFirst({
       where: { subjectType: item.subjectType, subjectRef: item.subjectRef },
       select: { id: true },
@@ -409,7 +416,7 @@ async function seedInvestigations(candidate: User) {
           data: {
             subjectType: item.subjectType,
             subjectRef: item.subjectRef,
-            subjectLabel: item.subjectRef,
+            subjectLabel: seedItem.subjectRef,
             status: item.status,
             createdAt: openedAt,
             assignedAdminId: started ? firstAdmin.id : null,
@@ -437,7 +444,7 @@ async function seedInvestigations(candidate: User) {
                     create: {
                       subjectType: item.subjectType,
                       subjectRef: item.subjectRef,
-                      publicLabel: item.subjectRef,
+                      publicLabel: publicLabel(item.subjectType, item.subjectRef),
                       category: item.category,
                       reason: item.reason!,
                       reviewAt: new Date(now + 365 * day),
@@ -557,8 +564,8 @@ async function seedAuditSnapshots() {
  * clear the five-contributor threshold. Initech stays below it on purpose to show that small employers are not named.
  */
 async function seedCohort(passwordHash: string) {
-  if (await db.user.findUnique({ where: { email: "student01@northfield.test" }, select: { id: true } }))
-    return;
+  // Idempotent per record: each student is upserted by email and each offer is skipped if its code exists,
+  // so a run interrupted halfway is completed by the next run instead of being skipped as "already seeded".
   const institutions = await db.institution.findMany({ select: { id: true, domain: true } });
   const institution = (domain: string) => institutions.find((row) => row.domain === domain)!.id;
   const issuers = await Promise.all(
@@ -617,12 +624,17 @@ async function seedCohort(passwordHash: string) {
   const now = Date.now();
   for (let index = 1; index <= first.length; index++) {
     const northfield = index <= 16;
-    const user = await db.user.create({
-      data: {
+    const email = `student${String(index).padStart(2, "0")}@${northfield ? "northfield" : "riverside"}.test`;
+    // The candidate profile is created in the same statement as the user, so neither exists without the other.
+    const user = await db.user.upsert({
+      where: { email },
+      update: { isDemo: true },
+      create: {
         name: `${first[index - 1]} ${northfield ? "N." : "R."}`,
         passwordHash,
         role: "CANDIDATE",
-        email: `student${String(index).padStart(2, "0")}@${northfield ? "northfield" : "riverside"}.test`,
+        isDemo: true,
+        email,
         institutionId: institution(northfield ? "northfield.test" : "riverside.test"),
         candidate: {
           create: {
@@ -655,10 +667,12 @@ async function seedCohort(passwordHash: string) {
                 : index % 7 === 0
                   ? "DECLINED"
                   : "OFFERED";
+      const offerCode = `OT-2026-C${String(index).padStart(2, "0")}${offerIndex ? "B" : "A"}`;
+      if (await db.offer.findUnique({ where: { offerCode }, select: { id: true } })) continue;
       const createdAt = new Date(now - (100 - index * 3 - offerIndex) * day);
       const fixed = Math.round((offer.ctc * 0.88) / 10_000) * 10_000;
       const fields: SignedFields = {
-        offerCode: `OT-2026-C${String(index).padStart(2, "0")}${offerIndex ? "B" : "A"}`,
+        offerCode,
         companyId: company.id,
         issuedById: offer.plan.issuer.id,
         candidateEmail: user.email,

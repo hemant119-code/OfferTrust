@@ -60,6 +60,43 @@ describe("identifier normalization and masking", () => {
       ),
     ).toEqual(["DOCUMENT"]);
   });
+
+  it("compares whole identifiers, so longer neighbours of a listed value do not match", () => {
+    const entries = [
+      { subjectType: "DOMAIN" as const, subjectRef: "scam.co" },
+      { subjectType: "PHONE" as const, subjectRef: "9876543210" },
+      { subjectType: "UPI" as const, subjectRef: "pay@ybl" },
+      { subjectType: "EMAIL" as const, subjectRef: "hr@scam.co" },
+    ];
+    const types = (text: string, emails: string[] = []) =>
+      matchBlacklist({ text, emails, digest: "0".repeat(64) }, entries).map(({ subjectType }) => subjectType);
+    // Longer hosts that only start or end with the listed text.
+    expect(types("Visit scam.co.uk or notscam.co or scam.company")).toEqual([]);
+    // Subdomains of a listed domain match (the intended policy), as does trailing punctuation.
+    expect(types("Visit careers.scam.co, then scam.co.")).toEqual(["DOMAIN"]);
+    // A listed phone number inside a longer digit run is a different number.
+    expect(types("Ref 1198765432100 and account 98765432101")).toEqual([]);
+    expect(types("Call (987) 654-3210 now")).toEqual(["PHONE"]);
+    // UPI handles must be whole: no extra prefix and not the start of an email domain.
+    expect(types("Send to xpay@ybl or pay@ybl.example.com")).toEqual([]);
+    expect(types("Send to pay@ybl.")).toEqual(["UPI"]);
+    // An email on the list matches by exact address; its domain also matches the domain entry.
+    expect(types("Write to hr@scam.co", ["hr@scam.co"])).toEqual(["DOMAIN", "EMAIL"]);
+    expect(types("Write to xhr@scam.co", ["xhr@scam.co"])).toEqual(["DOMAIN"]);
+  });
+
+  it("reads legacy blacklist spellings for phones and document hashes", () => {
+    const digest = "a".repeat(64);
+    const entries = [
+      { subjectType: "PHONE" as const, subjectRef: "+919800011122" },
+      { subjectType: "DOCUMENT" as const, subjectRef: `sha256:${digest}` },
+    ];
+    expect(
+      matchBlacklist({ text: "WhatsApp 98000 11122", emails: [], digest }, entries).map(
+        ({ subjectType }) => subjectType,
+      ),
+    ).toEqual(["PHONE", "DOCUMENT"]);
+  });
 });
 
 describe("investigation state machine", () => {

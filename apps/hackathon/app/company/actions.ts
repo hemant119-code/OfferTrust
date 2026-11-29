@@ -6,11 +6,12 @@ import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { sha256 } from "@/lib/crypto";
 import { db } from "@/lib/db";
-import { isPrismaError, UNIQUE_VIOLATION, RECORD_NOT_FOUND } from "@/lib/prisma-errors";
+import { isPrismaError, UNIQUE_VIOLATION, RECORD_NOT_FOUND, WRITE_CONFLICT } from "@/lib/prisma-errors";
 import { serializableTransaction } from "@/lib/transactions";
 import { organizationChecks, organizationDetails } from "@/lib/organizations";
 import { allowRequest } from "@/lib/rate-limit";
 import { minute, day } from "@/lib/time";
+import { appOrigin } from "@/lib/config";
 
 /**
  * Company admin without a company. Creates a PENDING company whose domain matches the admin's email and links
@@ -31,7 +32,7 @@ export async function registerCompany(form: FormData) {
       });
     });
   } catch (error) {
-    if (isPrismaError(error, UNIQUE_VIOLATION, RECORD_NOT_FOUND)) {
+    if (isPrismaError(error, UNIQUE_VIOLATION, RECORD_NOT_FOUND, WRITE_CONFLICT)) {
       redirect("/company?error=duplicate");
     }
     throw error;
@@ -53,6 +54,13 @@ export async function inviteRecruiter(_state: InviteState, form: FormData): Prom
     .safeParse(String(form.get("email") ?? "").toLowerCase());
   if (!email.success || !user.companyId) return { error: "Enter a recruiter’s company email address." };
   if (!allowRequest(`invite:${user.id}`, 10, minute)) return { error: "Try again in a minute." };
+  // Checked before any token is stored, so a misconfigured server never hands out a localhost link.
+  let origin: string;
+  try {
+    origin = appOrigin();
+  } catch {
+    return { error: "Invitations are unavailable until the site address (APP_URL) is configured." };
+  }
   const company = await db.company.findFirst({
     where: { id: user.companyId, status: "VERIFIED", officialDomains: { has: email.data.split("@")[1] } },
     select: { id: true },
@@ -72,5 +80,5 @@ export async function inviteRecruiter(_state: InviteState, form: FormData): Prom
     update: invite,
     create: { ...invite, companyId: company.id, email: email.data },
   });
-  return { url: new URL(`/invite/${token}`, process.env.APP_URL ?? "http://localhost:3000").toString() };
+  return { url: new URL(`/invite/${token}`, origin).toString() };
 }

@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "4.4mb" } },
   outputFileTracingRoot: process.cwd(),
+  // The PDF renderer reads these font files at runtime, so they must ship with every server function.
+  outputFileTracingIncludes: { "/**": ["./assets/fonts/*.ttf"] },
   async headers() {
     return [
       {

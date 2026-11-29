@@ -9,6 +9,7 @@ import {
   categoryLabels,
   decisionReady,
   platformSubjects,
+  publicLabel,
   requiredApprovals,
   subjectLabels,
 } from "@/lib/investigation-rules";
@@ -31,20 +32,47 @@ const eventLabels: Record<string, string> = {
 };
 const date = (value: Date) => value.toISOString().slice(0, 16).replace("T", " ");
 
+/**
+ * A reason textarea plus submit button. With `publishAs`, it also asks for the public summary that the final
+ * blacklist approval publishes, and previews the masked label it will appear under. The internal reason
+ * stays in the case file.
+ */
 function ReasonForm({
   action,
   label,
   outline,
+  publishAs,
 }: {
   action: (form: FormData) => Promise<void>;
   label: string;
   outline?: boolean;
+  publishAs?: string;
 }) {
   return (
     <form action={action} className="stack card">
       <label>
-        {label} reason <textarea name="reason" required minLength={10} maxLength={1000} rows={2} />
+        {label} reason{publishAs ? " (internal, admins only)" : ""}{" "}
+        <textarea name="reason" required minLength={10} maxLength={1000} rows={2} />
       </label>
+      {publishAs && (
+        <>
+          <label>
+            Public summary (published verbatim on the public blacklist){" "}
+            <textarea
+              name="publicSummary"
+              required
+              minLength={10}
+              maxLength={280}
+              rows={2}
+              aria-describedby="public-summary-help"
+            />
+          </label>
+          <p id="public-summary-help" className="muted">
+            It will appear under <strong className="break-all">{publishAs}</strong>. Do not include evidence,
+            names, contact details or anything from the reports.
+          </p>
+        </>
+      )}
       <button className={`button justify-self-start${outline ? " button-outline" : ""}`}>{label}</button>
     </form>
   );
@@ -121,6 +149,11 @@ export default async function CaseDetail({
           Write a reason of at least 10 characters.
         </p>
       )}
+      {status.error === "summary" && (
+        <p className="error" role="alert">
+          The final approval needs a public summary of 10 to 280 characters.
+        </p>
+      )}
       {status.error === "state" && (
         <p className="error" role="alert">
           That step is not available in the case’s current state. Reload and try again.
@@ -153,7 +186,8 @@ export default async function CaseDetail({
         {investigation.responseSkipReason && <p>No reply step: {investigation.responseSkipReason}</p>}
         {investigation.decisionReason && (
           <p>
-            <strong>Decision reason</strong> {investigation.decisionReason}
+            <strong>{investigation.status === "BLACKLISTED" ? "Public summary" : "Decision reason"}</strong>{" "}
+            {investigation.decisionReason}
           </p>
         )}
         <p>
@@ -195,7 +229,17 @@ export default async function CaseDetail({
           {allowed.skipResponse && (
             <ReasonForm action={act("skipResponse")} label="Record why no reply is possible" outline />
           )}
-          {allowed.approve && <ReasonForm action={act("approve")} label="Approve blacklisting" />}
+          {allowed.approve && (
+            <ReasonForm
+              action={act("approve")}
+              label="Approve blacklisting"
+              publishAs={
+                investigation.approvals.length + 1 >= requiredApprovals
+                  ? publicLabel(investigation.subjectType, investigation.subjectLabel)
+                  : undefined
+              }
+            />
+          )}
           {allowed.dismiss && <ReasonForm action={act("dismiss")} label="Dismiss case" outline />}
         </section>
       )}

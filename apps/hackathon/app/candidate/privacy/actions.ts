@@ -8,7 +8,7 @@ import { appendAudit } from "@/lib/audit-ledger";
 import { activeOfferFilter, consentScopes, visibilityOptions } from "@/lib/consent";
 import { db } from "@/lib/db";
 import { isPrismaError, RECORD_NOT_FOUND, WRITE_CONFLICT } from "@/lib/prisma-errors";
-import { serializableTransaction } from "@/lib/transactions";
+import { serializableTransaction, trySerializable } from "@/lib/transactions";
 
 import { day } from "@/lib/time";
 
@@ -161,7 +161,8 @@ export async function createConsentGrant(form: FormData) {
 export async function revokeConsentGrant(id: string) {
   const user = await requireUser("CANDIDATE");
   if (!z.cuid().safeParse(id).success) redirect(`${path}?error=1`);
-  const revoked = await serializableTransaction(async (transaction) => {
+  // A conflict that survives the retries becomes the normal error state instead of an unhandled error.
+  const revoked = await trySerializable(async (transaction) => {
     const changed = await transaction.consentGrant.updateMany({
       where: { id, candidateId: user.id, revokedAt: null },
       data: { revokedAt: new Date() },

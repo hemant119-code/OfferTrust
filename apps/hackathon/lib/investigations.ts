@@ -45,10 +45,29 @@ export async function fileReport(
 }
 
 /**
- * Applies (or, after a successful appeal, reverses) the account-level effect of a blacklist entry.
- * On reversal a company returns to VERIFIED only if it still has a verification date and signing key.
+ * Recomputes the account-level restriction for a subject from ALL of its ACTIVE blacklist entries, inside
+ * the caller's transaction. Call it after creating or revoking an entry. Several cases can each produce an
+ * entry for the same subject, so overturning one appeal must not lift a restriction another entry still
+ * supports. The restriction is lifted only when the last active entry is gone.
+ * Returns whether the subject is still restricted.
  */
-export async function setBlacklistEffect(
+export async function syncBlacklistEffect(
+  transaction: Prisma.TransactionClient,
+  subject: { subjectType: ReportSubject; subjectRef: string },
+) {
+  const remaining = await transaction.blacklistEntry.count({
+    where: { subjectType: subject.subjectType, subjectRef: subject.subjectRef, status: "ACTIVE" },
+  });
+  await setBlacklistEffect(transaction, subject, remaining > 0);
+  return remaining > 0;
+}
+
+/**
+ * Applies or reverses the account-level effect of a blacklist. Use syncBlacklistEffect instead of calling
+ * this directly. On reversal a company returns to VERIFIED only if it still has a verification date and
+ * signing key.
+ */
+async function setBlacklistEffect(
   transaction: Prisma.TransactionClient,
   subject: { subjectType: ReportSubject; subjectRef: string },
   active: boolean,
@@ -62,8 +81,10 @@ export async function setBlacklistEffect(
     } else {
       const company = await transaction.company.findUniqueOrThrow({
         where: { id: subject.subjectRef },
-        select: { verifiedAt: true, publicKey: true },
+        select: { status: true, verifiedAt: true, publicKey: true },
       });
+      // Only undo a blacklist; never promote a company that was rejected for other reasons.
+      if (company.status !== "BLACKLISTED") return;
       await transaction.company.update({
         where: { id: subject.subjectRef },
         data: { status: company.verifiedAt && company.publicKey ? "VERIFIED" : "PENDING" },

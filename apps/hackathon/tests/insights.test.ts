@@ -7,6 +7,7 @@ import {
   noiseFraction,
   pooledEmployers,
   publishAmount,
+  publishedMedian,
   quantile,
   rescissionRate,
   type Contribution,
@@ -69,6 +70,19 @@ describe("insight privacy rules", () => {
     expect(bucket.p25).toBeLessThanOrEqual(bucket.median);
     expect(bucket.median).toBeLessThanOrEqual(bucket.p75);
     expect(bucket.contributors).toBe(6);
+  });
+
+  it("gives public letter checks only the published median, never a single salary", () => {
+    const people = (count: number, ctc: number) =>
+      Array.from({ length: count }, (_, index) => row(`m${index}`, "Acme", ctc + index * 10_000));
+    // Below five people there is no published figure, so one person's pay cannot be probed.
+    expect(publishedMedian(people(minContributors - 1, 1_000_000), "role", "Engineer")).toBeUndefined();
+    expect(publishedMedian([row("solo", "Acme", 99_000_000)], "role", "engineer")).toBeUndefined();
+    // At five or more, the figure equals what the insights page shows, matching role case-insensitively.
+    const rows = people(minContributors, 1_000_000);
+    const published = compensationBuckets(rows, "role").buckets[0].median;
+    expect(publishedMedian(rows, "role", " ENGINEER ")).toBe(published);
+    expect(publishedMedian(rows, "role", "Designer")).toBeUndefined();
   });
 
   it("withholds rescission rates for small issuers", () => {
