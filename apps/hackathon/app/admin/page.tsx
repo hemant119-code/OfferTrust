@@ -14,6 +14,13 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     },
     orderBy: { legalName: "asc" },
   });
+  const cases = await db.fraudCase.findMany({
+    orderBy: { createdAt: "desc" }, take: 30,
+    select: { id: true, reason: true, offer: { select: {
+      offerCode: true, role: true, fraudScore: true, verificationStatus: true,
+      company: { select: { brandName: true } },
+    } } },
+  });
   return (
     <Workspace user={user} title="Platform administration">
       <section className="card stack"><h2>Organizations</h2>
@@ -41,6 +48,15 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           })}
         </ul>
         {!companies.length && <p>No organizations registered.</p>}
+      </section>
+      <section className="card stack"><h2>Document cases</h2>
+        {cases.length ? <ul className="data-list">{cases.map(({ id, reason, offer }) => (
+          <li key={id}>
+            <strong>{offer.company.brandName} · {offer.role}</strong>
+            <p>{offer.offerCode} · {reason} · Risk {offer.fraudScore ?? "unscored"}</p>
+            <a className="underline" href={`/api/offers/${offer.offerCode}/document`}>Download case evidence</a>
+          </li>
+        ))}</ul> : <p>No document cases.</p>}
       </section>
     </Workspace>
   );

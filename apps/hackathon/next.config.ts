@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  experimental: { serverActions: { bodySizeLimit: "4.4mb" } },
   outputFileTracingRoot: process.cwd(),
   async headers() {
     return [{

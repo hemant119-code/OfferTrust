@@ -22,16 +22,18 @@ export default async function VerificationResult({ params }: { params: Promise<{
     include: {
       company: { select: { brandName: true, publicKey: true, status: true } },
       issuedBy: { select: { name: true } },
+      reviewRequest: { select: { status: true } },
     },
   }) : null;
   const signed = offer?.signature && offer.company.publicKey &&
     verifyOffer(offer, offer.signature, offer.company.publicKey);
   const expired = offer && offer.expiresAt <= new Date() && offer.offerStatus === "OFFERED";
+  const employerConfirmed = offer?.source === "UPLOADED_BY_CANDIDATE" && offer.reviewRequest?.status === "CONFIRMED";
   const state = !offer ? "Not found" :
     offer.verificationStatus === "REJECTED" ? "Rejected" :
     offer.signature && !signed ? "Tampered" :
     expired || offer.verificationStatus === "EXPIRED" ? "Expired" :
-    signed && offer.company.status === "VERIFIED" && offer.verificationStatus === "VERIFIED" ? "Verified" :
+    (signed || employerConfirmed) && offer.company.status === "VERIFIED" && offer.verificationStatus === "VERIFIED" ? "Verified" :
     "Unverified";
   return (
     <main className="shell section">
@@ -41,11 +43,12 @@ export default async function VerificationResult({ params }: { params: Promise<{
           {state === "Verified" ? <ShieldCheck aria-hidden /> : <BadgeAlert aria-hidden />}
           <strong>{state}</strong>
         </div>
-        {offer && signed ? (
+        {offer && (signed || employerConfirmed) ? (
           <div className="stack">
             <h2>{offer.company.brandName}</h2>
             <p>{offer.role} · {offer.offerCode}</p>
             {offer.issuedBy && <p>Issued by {offer.issuedBy.name} on {offer.createdAt.toISOString().slice(0, 10)}.</p>}
+            {employerConfirmed && <p>Confirmed by the employer.</p>}
             <p>Offer status: {offer.offerStatus.toLowerCase()}</p>
           </div>
         ) : <p>{offer ? "This record could not be confirmed as a signed offer." : "No record matches this ID."}</p>}

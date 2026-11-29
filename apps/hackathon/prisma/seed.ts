@@ -3,6 +3,8 @@ import { hash } from "bcryptjs";
 import { demoAccounts } from "../lib/demo-accounts";
 import { encryptBytes, makeCompanyKeys, sha256, signOffer, type SignedFields } from "../lib/crypto";
 import { createOfferPdf } from "../lib/offer-pdf";
+import { demoPdf, demoSamples } from "../lib/demo-samples";
+import { extractOfferFields, reviewRules, summarizeRisk, templateSketch } from "../lib/fraud-rules";
 
 const db = new PrismaClient();
 const day = 86_400_000;
@@ -58,12 +60,42 @@ async function seed() {
     });
   }
 
-  const offerCode = "OT-2026-ACME23";
-  if (await db.offer.findUnique({ where: { offerCode } })) return;
   const recruiter = await db.user.findUniqueOrThrow({ where: { email: "priya.hr@acme.test" } });
   const candidate = await db.user.findUniqueOrThrow({ where: { email: "ravi@student.test" } });
   const company = await db.company.findUniqueOrThrow({ where: { id: recruiter.companyId ?? "" } });
   if (!company.privateKeyEnc) throw new Error("Seeded Acme company lacks signing keys");
+  await seedSignedOffer(recruiter, candidate, company, company.privateKeyEnc);
+
+  const offerCode = "OT-2026-SCAM23";
+  if (await db.offer.findUnique({ where: { offerCode }, select: { id: true } })) return;
+  const lines = demoSamples["fee-demand-acme.pdf"];
+  const text = ["OFFERTRUST DEMO - FICTIONAL TEST DOCUMENT", ...lines].join("\n");
+  const bytes = await demoPdf(lines);
+  const risk = summarizeRisk(reviewRules({
+    text, fields: extractOfferFields(text), company, blacklistedDomains: ["acme-careers.co"], hrEmails: [], edited: false,
+  }));
+  await db.offer.create({
+    data: {
+      offerCode, companyId: company.id, candidateId: candidate.id, candidateEmail: candidate.email, candidateName: candidate.name,
+      role: "Graduate Operations Associate", location: "Pune", ctc: 1_400_000, fixed: 1_200_000, variable: 200_000,
+      joiningDate: new Date("2027-04-15"), expiresAt: new Date("2027-03-15"), source: "UPLOADED_BY_CANDIDATE",
+      verificationStatus: "REJECTED", documentSha256: sha256(bytes), documentBytes: encryptBytes(bytes, `offer:${offerCode}`),
+      documentSketch: templateSketch(text, [company.brandName, company.legalName]),
+      fraudScore: risk.score, fraudSignals: risk.signals,
+      reviewRequest: { create: { status: "DENIED", decidedById: recruiter.id, decidedAt: new Date(),
+        decisionNote: "Fictional reference letter for the fraud checks demo." } },
+      fraudCase: { create: { reason: "Seeded example denied by the named company" } },
+    },
+  });
+}
+
+async function seedSignedOffer(
+  recruiter: { id: string }, candidate: { id: string; name: string; email: string },
+  company: { id: string; brandName: string; registrationId: string; neverChargesFees: boolean },
+  privateKeyEnc: Uint8Array,
+) {
+  const offerCode = "OT-2026-ACME23";
+  if (await db.offer.findUnique({ where: { offerCode }, select: { id: true } })) return;
   const now = new Date();
   const fields: SignedFields = {
     offerCode, companyId: company.id, issuedById: recruiter.id, candidateEmail: candidate.email,
@@ -77,7 +109,7 @@ async function seed() {
   await db.offer.create({
     data: {
       ...fields, candidateId: candidate.id, verificationStatus: "VERIFIED",
-      signature: signOffer(fields, { ...company, privateKeyEnc: company.privateKeyEnc }),
+      signature: signOffer(fields, { registrationId: company.registrationId, privateKeyEnc }),
       documentBytes: encryptBytes(pdf, `offer:${offerCode}`),
     },
   });
