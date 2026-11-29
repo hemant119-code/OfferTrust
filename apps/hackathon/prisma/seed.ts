@@ -1,0 +1,88 @@
+import { PrismaClient } from "@prisma/client";
+import { hash } from "bcryptjs";
+import { demoAccounts } from "../lib/demo-accounts";
+import { encryptBytes, makeCompanyKeys, sha256, signOffer, type SignedFields } from "../lib/crypto";
+import { createOfferPdf } from "../lib/offer-pdf";
+
+const db = new PrismaClient();
+const day = 86_400_000;
+
+async function seed() {
+  if (process.env.DEMO_MODE !== "true") throw new Error("Seed requires DEMO_MODE=true");
+  const northfield = await db.institution.upsert({
+    where: { domain: "northfield.test" }, update: {},
+    create: { name: "Northfield Institute of Technology", domain: "northfield.test", city: "Pune" },
+  });
+  await db.institution.upsert({
+    where: { domain: "riverside.test" }, update: {},
+    create: { name: "Riverside College of Engineering", domain: "riverside.test", city: "Bengaluru" },
+  });
+
+  const companies = [
+    { brandName: "Acme Technologies", domain: "acme.test", registrationId: "U12345MH2020PTC000001", status: "VERIFIED" },
+    { brandName: "Globex Systems", domain: "globex.test", registrationId: "U12345MH2020PTC000002", status: "VERIFIED" },
+    { brandName: "Initech Labs", domain: "initech.test", registrationId: "U12345MH2020PTC000003", status: "VERIFIED" },
+    { brandName: "Umbrella Corp", domain: "umbrella.test", registrationId: "U12345MH2020PTC000004", status: "PENDING" },
+    { brandName: "Acme Careers Pvt Ltd", domain: "acme-careers.co", registrationId: "U12345MH2020PTC000005", status: "BLACKLISTED" },
+  ] as const;
+  const companiesByDomain = new Map<string, string>();
+
+  for (const company of companies) {
+    const { domain, brandName, registrationId, status } = company;
+    const result = await db.company.upsert({
+      where: { registrationId }, update: {},
+      create: {
+        brandName, registrationId, status, legalName: brandName, website: `https://${domain}`,
+        officialDomains: [domain],
+        ...(status === "VERIFIED" ? { ...makeCompanyKeys(registrationId), verifiedAt: new Date() } : {}),
+      },
+    });
+    companiesByDomain.set(domain, result.id);
+  }
+  const passwordHash = await hash("Demo@123", 12);
+  let candidateCount = 0;
+  for (const account of demoAccounts) {
+    const { email, name, role } = account;
+    const companyId = companiesByDomain.get(email.split("@")[1]);
+    const institutionId = role === "CANDIDATE" || role === "COORDINATOR" ? northfield.id : undefined;
+    await db.user.upsert({
+      where: { email }, update: {},
+      create: {
+        name, email, role, passwordHash, companyId, institutionId,
+        ...(role === "CANDIDATE" ? {
+          candidate: {
+            create: { candidateCode: `CAND-NF00${++candidateCount}`, skills: ["TypeScript", "SQL"] },
+          },
+        } : {}),
+      },
+    });
+  }
+
+  const offerCode = "OT-2026-ACME23";
+  if (await db.offer.findUnique({ where: { offerCode } })) return;
+  const recruiter = await db.user.findUniqueOrThrow({ where: { email: "priya.hr@acme.test" } });
+  const candidate = await db.user.findUniqueOrThrow({ where: { email: "ravi@student.test" } });
+  const company = await db.company.findUniqueOrThrow({ where: { id: recruiter.companyId ?? "" } });
+  if (!company.privateKeyEnc) throw new Error("Seeded Acme company lacks signing keys");
+  const now = new Date();
+  const fields: SignedFields = {
+    offerCode, companyId: company.id, issuedById: recruiter.id, candidateEmail: candidate.email,
+    candidateName: candidate.name, role: "Software Development Engineer", location: "Pune",
+    ctc: 1_600_000, fixed: 1_400_000, variable: 200_000, joiningBonus: 0, currency: "INR",
+    createdAt: now, joiningDate: new Date(now.getTime() + 90 * day),
+    expiresAt: new Date(now.getTime() + 21 * day), documentSha256: null,
+  };
+  const pdf = await createOfferPdf(fields, company, process.env.APP_URL ?? "http://localhost:3000");
+  fields.documentSha256 = sha256(pdf);
+  await db.offer.create({
+    data: {
+      ...fields, candidateId: candidate.id, verificationStatus: "VERIFIED",
+      signature: signOffer(fields, { ...company, privateKeyEnc: company.privateKeyEnc }),
+      documentBytes: encryptBytes(pdf, `offer:${offerCode}`),
+    },
+  });
+}
+
+seed()
+  .catch((error: unknown) => { console.error(error); process.exitCode = 1; })
+  .finally(() => db.$disconnect());
