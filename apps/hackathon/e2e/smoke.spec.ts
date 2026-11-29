@@ -87,6 +87,8 @@ test("issue, verify, consent, revoke and audit a signed offer", async ({ browser
   // 5. Revoking ends access immediately.
   const card = ravi.locator("li", { hasText: purpose });
   await card.getByRole("button", { name: "Revoke access" }).click();
+  // The "saved" notice is still on screen from the grant, so wait for the grant to leave the active list.
+  await expect(card).toHaveCount(0);
   await expect(ravi.getByText("Privacy choices saved.")).toBeVisible();
   expect(await documentStatus(other, code)).toBe(404);
 
