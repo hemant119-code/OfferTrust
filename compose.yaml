@@ -1,0 +1,78 @@
+name: offertrust
+services:
+  web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+    environment:
+      OFFERTRUST_API_ORIGIN: http://api:8000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api]
+  api:
+    build:
+      context: .
+      dockerfile: infra/python.Dockerfile
+    env_file: .env
+    command: ["sh", "-c", "alembic -c apps/api/alembic.ini upgrade head && python -m uvicorn offertrust.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips='*' --no-access-log"]
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+      minio: {condition: service_started}
+      mailpit: {condition: service_started}
+    networks: [default, workerbus]
+  worker:
+    build:
+      context: .
+      dockerfile: infra/python.Dockerfile
+    env_file: .env
+    command: ["sh", "-c", "rq worker --url $$OFFERTRUST_REDIS --with-scheduler documents"]
+    depends_on: [api, clamav]
+    mem_limit: 768m
+    cpus: 1.25
+    read_only: true
+    tmpfs: ["/tmp:size=192m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [workerbus]
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: offertrust
+      POSTGRES_USER: offertrust
+      POSTGRES_PASSWORD: offertrust
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U offertrust"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks: [workerbus]
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis:/data"]
+    networks: [workerbus]
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${OFFERTRUST_S3_ACCESS}
+      MINIO_ROOT_PASSWORD: ${OFFERTRUST_S3_SECRET}
+    volumes: ["minio:/data"]
+    networks: [workerbus]
+  clamav:
+    image: clamav/clamav:1.4
+    volumes: ["clamav:/var/lib/clamav"]
+    networks: [default, workerbus]
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+volumes:
+  postgres:
+  redis:
+  minio:
+  clamav:
+networks:
+  workerbus:
+    internal: true
