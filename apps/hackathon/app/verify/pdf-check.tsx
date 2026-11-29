@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { ActionButton } from "@/components/action-button";
+import Loader from "@/components/kokonut/loader";
 import { RiskSummary } from "@/components/risk-summary";
 import { checkPdf } from "./actions";
 
@@ -17,10 +19,18 @@ export function PdfCheck() {
           <input name="letter" type="file" accept="application/pdf,.pdf" required />
         </label>
         <small>Text-based PDFs up to 4 MB.</small>
-        <button className="button justify-self-start" disabled={pending}>
-          {pending ? "Checking PDF…" : "Check PDF"}
-        </button>
+        <ActionButton
+          pending={pending}
+          failed={Boolean(state.error)}
+          pendingLabel="Checking PDF"
+          successLabel="Checked"
+        >
+          Check PDF
+        </ActionButton>
       </form>
+      {pending && (
+        <Loader size="sm" title="Checking the PDF" subtitle="Reading text and comparing signatures" />
+      )}
       {state.error && (
         <p className="error" role="alert">
           {state.error}

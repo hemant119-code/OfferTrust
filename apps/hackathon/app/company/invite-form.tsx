@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { ActionButton } from "@/components/action-button";
 import { inviteRecruiter } from "./actions";
 
 export function InviteForm() {
@@ -12,9 +13,14 @@ export function InviteForm() {
         <label>
           Company email <input name="email" type="email" maxLength={254} required />
         </label>
-        <button className="button justify-self-start" disabled={pending}>
-          {pending ? "Creating link…" : "Create invitation"}
-        </button>
+        <ActionButton
+          pending={pending}
+          failed={Boolean(state.error)}
+          pendingLabel="Creating link"
+          successLabel="Link created"
+        >
+          Create invitation
+        </ActionButton>
       </form>
       {state.error && (
         <p className="error" role="alert">

@@ -18,7 +18,8 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # Unit tests with a coverage gate: fails below 90% lines, statements and functions, or 85% branches.
+      - run: npm run test:coverage
       - run: npm audit --omit=dev --audit-level=high
   # The release path: real migrations, seed, PostgreSQL integration tests, production build and a browser smoke.
   hackathon-release:

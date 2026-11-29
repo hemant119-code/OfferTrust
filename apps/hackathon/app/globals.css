@@ -1,12 +1,19 @@
 @import "tailwindcss";
 
+/* Survey-map palette: warm map paper, graphite ink, a deep chart blue for actions and a rust accent for focus. */
 :root {
   color-scheme: light;
-  --paper: #faf8f2;
-  --ink: #192a24;
-  --muted: #50635b;
-  --line: #d5ddd2;
-  --green: #174e3e;
+  --paper: #f3f0e9;
+  --surface: #fffdf8;
+  --ink: #14171c;
+  --muted: #565a62;
+  --line: #d8d2c4;
+  --brand: #1d3557;
+  --brand-soft: #e4e9f1;
+  --accent: #b8471f;
+  --accent-soft: #f2c2a8;
+  --danger: #9b2c1c;
+  --success: #2c6e49;
 }
 
 body {
@@ -37,7 +44,7 @@ body {
   font-size: 1.35rem;
 }
 .brand svg {
-  color: var(--green);
+  color: var(--brand);
 }
 .button {
   display: inline-flex;
@@ -46,9 +53,9 @@ body {
   gap: 0.55rem;
   min-height: 43px;
   padding: 0.55rem 1rem;
-  border: 1px solid var(--green);
+  border: 1px solid var(--brand);
   border-radius: 0.55rem;
-  background: var(--green);
+  background: var(--brand);
   color: white;
   font-weight: 650;
   cursor: pointer;
@@ -57,7 +64,7 @@ body {
   filter: brightness(0.9);
 }
 .button-outline {
-  color: var(--green);
+  color: var(--brand);
   background: transparent;
 }
 .hero {
@@ -96,13 +103,13 @@ h2 {
 .preview {
   display: grid;
   gap: 1.3rem;
-  background: var(--green);
+  background: var(--brand);
   color: #fff;
   padding: clamp(1.5rem, 4vw, 3rem);
   border-radius: 1rem;
 }
 .preview p {
-  color: #dcece2;
+  color: #d3dcea;
 }
 .steps {
   border-top: 1px solid var(--line);
@@ -118,7 +125,7 @@ h2 {
   margin-top: 1.7rem;
 }
 .card {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   padding: 1.2rem;
@@ -156,12 +163,12 @@ textarea {
   min-height: 42px;
   border: 1px solid var(--line);
   border-radius: 0.45rem;
-  background: white;
+  background: var(--surface);
   padding: 0.55rem 0.7rem;
   width: 100%;
 }
 :focus-visible {
-  outline: 3px solid #a86232;
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 .skip-link {
@@ -169,7 +176,7 @@ textarea {
   left: 1rem;
   top: -4rem;
   z-index: 50;
-  background: #1f2937;
+  background: var(--ink);
   color: white;
   padding: 0.6rem 1rem;
   border-radius: 0.45rem;
@@ -197,11 +204,11 @@ textarea {
   cursor: pointer;
 }
 .account:hover {
-  border-color: var(--green);
-  background: #f2f8f3;
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
 .account strong {
-  color: var(--green);
+  color: var(--brand);
 }
 .workspace {
   display: grid;
@@ -217,15 +224,15 @@ textarea {
 }
 .role {
   font-size: 0.85rem;
-  background: #e5f0e7;
-  color: var(--green);
+  background: var(--brand-soft);
+  color: var(--brand);
   border-radius: 2rem;
   width: fit-content;
   padding: 0.3rem 0.7rem;
   font-weight: 700;
 }
 .error {
-  color: #92291c;
+  color: var(--danger);
   font-weight: 650;
 }
 .data-list {
@@ -429,7 +436,7 @@ textarea {
 .step-grid > .card:hover,
 .stat:hover {
   transform: translateY(-3px);
-  box-shadow: 0 10px 24px -18px #174e3e80;
+  box-shadow: 0 10px 24px -18px #1d355780;
 }
 .button {
   transition:
@@ -457,16 +464,21 @@ textarea {
 .seal-toggle {
   font-size: 0.85rem;
 }
+/* The outline button sits on the blue card, so it switches to light ink there. */
+.preview .seal-toggle {
+  color: #fff;
+  border-color: color-mix(in srgb, #fff 60%, transparent);
+}
 /* Set by the pause button: every looping part of the scene holds its current frame. */
 .seal-scene.paused,
 .seal-scene.paused * {
   animation-play-state: paused !important;
 }
 .seal-scene .paper {
-  fill: #fff;
+  fill: var(--surface);
 }
 .seal-scene .text-line {
-  fill: #d5ddd2;
+  fill: var(--line);
   transform-box: fill-box;
   transform-origin: left;
   animation: line-in 7s ease-out infinite;
@@ -519,7 +531,7 @@ textarea {
   font-family: Georgia, serif;
   font-size: clamp(2rem, 4vw, 2.7rem);
   line-height: 1;
-  color: var(--green);
+  color: var(--brand);
   font-variant-numeric: tabular-nums;
 }
 .stat-label {
@@ -544,7 +556,7 @@ textarea {
 .bar-fill {
   height: 100%;
   min-width: 2px;
-  background: var(--green);
+  background: var(--brand);
   border-radius: 0 4px 4px 0;
   transform-origin: left;
   animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -574,7 +586,7 @@ textarea {
   position: absolute;
   top: 5px;
   height: 12px;
-  background: #8fb8a4;
+  background: #9fb2cb;
   border-radius: 4px;
   transform-origin: left;
   animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -585,9 +597,9 @@ textarea {
   width: 4px;
   height: 20px;
   margin-left: -2px;
-  background: var(--green);
+  background: var(--brand);
   border-radius: 2px;
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 2px var(--surface);
   animation: rise 500ms 650ms both;
 }
 .table {
@@ -646,4 +658,50 @@ textarea {
 }
 .card-title {
   font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+}
+
+/* Contour map behind the home hero. The canvas strokes in the root's text color. */
+.topo {
+  color: var(--brand);
+}
+.hero-band {
+  border-bottom: 1px solid var(--line);
+}
+.hero-band .hero {
+  position: relative;
+}
+.hero-band .hero > div {
+  /* A soft paper wash keeps body text readable over the lines. */
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  border-radius: 1rem;
+  padding: 0.5rem 1rem 1rem 0;
+  box-shadow: 0 0 2.5rem 1.5rem color-mix(in srgb, var(--paper) 82%, transparent);
+}
+.hero-band ~ .steps {
+  border-top: 0;
+}
+
+/* Particle status button and the route loader. */
+.particle-button svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+.particle-button[aria-disabled="true"] {
+  cursor: progress;
+  filter: none;
+}
+.button-error,
+.button-error:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: white;
+}
+.loader-rings {
+  color: var(--brand);
+}
+.route-loading {
+  min-height: 50vh;
+  display: grid;
+  place-items: center;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { ActionButton } from "@/components/action-button";
 import { verifyLedger } from "./ledger-action";
 
 export function LedgerCheck() {
@@ -9,9 +10,17 @@ export function LedgerCheck() {
     <section className="card stack">
       <h2>Audit ledger</h2>
       <form action={action}>
-        <button className="button button-outline" disabled={pending}>
-          {pending ? "Verifying…" : "Verify ledger integrity"}
-        </button>
+        <ActionButton
+          pending={pending}
+          failed={result ? !result.valid : false}
+          pendingLabel="Verifying"
+          successLabel="Ledger intact"
+          errorLabel="Integrity failed"
+          variant="outline"
+          className=""
+        >
+          Verify ledger integrity
+        </ActionButton>
       </form>
       {result && (
         <p className={result.valid ? "" : "error"} role="status">
