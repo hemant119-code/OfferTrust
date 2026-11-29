@@ -39,6 +39,9 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); }
 label { display: grid; gap: 0.35rem; font-weight: 630; }
 input, select, textarea { min-height: 42px; border: 1px solid var(--line); border-radius: 0.45rem; background: white; padding: 0.55rem 0.7rem; width: 100%; }
 :focus-visible { outline: 3px solid #a86232; outline-offset: 2px; }
+.skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; background: #1f2937; color: white; padding: 0.6rem 1rem; border-radius: 0.45rem; }
+.skip-link:focus { top: 1rem; }
+#content:focus { outline: none; }
 .demo { margin-top: 2.2rem; }
 .demo h2 { margin-bottom: 0.7rem; }
 .account-grid { margin-top: 1rem; }
