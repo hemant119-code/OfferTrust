@@ -1,12 +1,14 @@
 "use server";
 
-import { Prisma, type Visibility } from "@prisma/client";
+import { type Visibility } from "@prisma/client";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { activeOfferFilter, consentScopes, highestScope, scopeForOffer } from "@/lib/consent";
-import { db } from "@/lib/db";
+import { isPrismaError, WRITE_CONFLICT } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
 import { allowRequest } from "@/lib/rate-limit";
 import { verifiedRecruiter } from "@/lib/recruiter-access";
+import { minute } from "@/lib/time";
 
 export type LookupResult = {
   error?: string;
@@ -35,12 +37,12 @@ export async function lookupCandidate(_state: LookupResult, form: FormData): Pro
     .union([z.email().max(254), z.string().regex(/^CAND-[A-Z0-9]{5,12}$/i)])
     .safeParse(String(form.get("candidate") ?? "").trim());
   if (!query.success) return { error: "Enter a candidate’s OfferTrust ID or email." };
-  if (!user.companyId || !allowRequest(`candidate-lookup:${user.id}`, 40, 60_000)) {
+  if (!user.companyId || !allowRequest(`candidate-lookup:${user.id}`, 40, minute)) {
     return { error: "Candidate lookup is unavailable. Try again in a minute." };
   }
   const companyId = user.companyId;
   const now = new Date();
-  return db.$transaction(async (transaction) => {
+  return serializableTransaction(async (transaction) => {
     if (!(await verifiedRecruiter(transaction, user)))
       return { error: "Candidate lookup requires a verified recruiter account." };
     const candidate = await transaction.candidateProfile.findFirst({
@@ -139,33 +141,29 @@ export async function requestCandidateAccess(
     .safeParse({ candidateId, scope: form.get("scope"), purpose: form.get("purpose") });
   if (!data.success || !user.companyId)
     return { error: "Choose the scope and enter a purpose of at least five characters." };
-  if (!allowRequest(`access-request:${user.id}`, 15, 60_000)) return { error: "Try again in a minute." };
+  if (!allowRequest(`access-request:${user.id}`, 15, minute)) return { error: "Try again in a minute." };
   const companyId = user.companyId;
   try {
-    const created = await db.$transaction(
-      async (transaction) => {
-        if (!(await verifiedRecruiter(transaction, user))) return false;
-        const candidate = await transaction.candidateProfile.findFirst({
-          where: { userId: candidateId, user: { role: "CANDIDATE" } },
-          select: { userId: true },
+    const created = await serializableTransaction(async (transaction) => {
+      if (!(await verifiedRecruiter(transaction, user))) return false;
+      const candidate = await transaction.candidateProfile.findFirst({
+        where: { userId: candidateId, user: { role: "CANDIDATE" } },
+        select: { userId: true },
+      });
+      if (!candidate) return false;
+      const pending = await transaction.accessRequest.findFirst({
+        where: { candidateId, companyId, status: "PENDING" },
+        select: { id: true },
+      });
+      if (!pending)
+        await transaction.accessRequest.create({
+          data: { ...data.data, companyId, recruiterId: user.id },
         });
-        if (!candidate) return false;
-        const pending = await transaction.accessRequest.findFirst({
-          where: { candidateId, companyId, status: "PENDING" },
-          select: { id: true },
-        });
-        if (!pending)
-          await transaction.accessRequest.create({
-            data: { ...data.data, companyId, recruiterId: user.id },
-          });
-        return true;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+      return true;
+    });
     return created ? { created: true } : { error: "The request could not be created." };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")
-      return { error: "Try submitting the request again." };
+    if (isPrismaError(error, WRITE_CONFLICT)) return { error: "Try submitting the request again." };
     throw error;
   }
 }

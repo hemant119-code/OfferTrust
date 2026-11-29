@@ -1,11 +1,11 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { appendAudit } from "@/lib/audit-ledger";
-import { db } from "@/lib/db";
+import { isPrismaError, WRITE_CONFLICT } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
 import { offerCodePattern } from "@/lib/crypto";
 import { candidateTransitions } from "@/lib/offer-status";
 
@@ -24,42 +24,38 @@ export async function changeCandidateStatus(code: string, next: string) {
   if (!parsed.success) redirect("/candidate");
   const path = `/candidate/${code}`;
   try {
-    const result = await db.$transaction(
-      async (transaction) => {
-        const offer = await transaction.offer.findFirst({
-          where: { offerCode: code, candidateId: user.id },
-          select: { id: true, offerStatus: true, verificationStatus: true, expiresAt: true },
-        });
-        if (!offer || !candidateTransitions(offer).includes(parsed.data.next)) return "error";
-        const another =
-          parsed.data.next === "ACCEPTED" &&
-          (await transaction.offer.findFirst({
-            where: { candidateId: user.id, offerStatus: "ACCEPTED", id: { not: offer.id } },
-            select: { id: true },
-          }));
-        const changed = await transaction.offer.updateMany({
-          where: { id: offer.id, candidateId: user.id, offerStatus: offer.offerStatus },
-          data: {
-            offerStatus: parsed.data.next,
-            ...(parsed.data.next === "WITHDRAWN" ? { withdrawnBy: "CANDIDATE" } : {}),
-          },
-        });
-        if (!changed.count) return "error";
-        await appendAudit(transaction, {
-          actorId: user.id,
-          entityType: "OFFER",
-          entityId: offer.id,
-          action: "STATUS_CHANGED",
-          metadata: { from: offer.offerStatus, to: parsed.data.next, by: "CANDIDATE" },
-        });
-        return another ? "multiple" : "updated";
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+    const result = await serializableTransaction(async (transaction) => {
+      const offer = await transaction.offer.findFirst({
+        where: { offerCode: code, candidateId: user.id },
+        select: { id: true, offerStatus: true, verificationStatus: true, expiresAt: true },
+      });
+      if (!offer || !candidateTransitions(offer).includes(parsed.data.next)) return "error";
+      const another =
+        parsed.data.next === "ACCEPTED" &&
+        (await transaction.offer.findFirst({
+          where: { candidateId: user.id, offerStatus: "ACCEPTED", id: { not: offer.id } },
+          select: { id: true },
+        }));
+      const changed = await transaction.offer.updateMany({
+        where: { id: offer.id, candidateId: user.id, offerStatus: offer.offerStatus },
+        data: {
+          offerStatus: parsed.data.next,
+          ...(parsed.data.next === "WITHDRAWN" ? { withdrawnBy: "CANDIDATE" } : {}),
+        },
+      });
+      if (!changed.count) return "error";
+      await appendAudit(transaction, {
+        actorId: user.id,
+        entityType: "OFFER",
+        entityId: offer.id,
+        action: "STATUS_CHANGED",
+        metadata: { from: offer.offerStatus, to: parsed.data.next, by: "CANDIDATE" },
+      });
+      return another ? "multiple" : "updated";
+    });
     redirect(`${path}?${result}=1`);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")
-      redirect(`${path}?error=1`);
+    if (isPrismaError(error, WRITE_CONFLICT)) redirect(`${path}?error=1`);
     throw error;
   }
 }

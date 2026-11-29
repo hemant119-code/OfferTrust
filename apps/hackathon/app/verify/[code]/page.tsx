@@ -6,12 +6,14 @@ import { db } from "@/lib/db";
 import { allowRequest } from "@/lib/rate-limit";
 import { effectiveVerification, statusLabels } from "@/lib/offer-status";
 
+import { minute } from "@/lib/time";
+
 export const metadata = { title: "Offer verification" };
 
 export default async function VerificationResult({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const source = (await headers()).get("x-vercel-forwarded-for") ?? "local";
-  if (!allowRequest(`verify:${source}`, 90, 60_000)) {
+  if (!allowRequest(`verify:${source}`, 90, minute)) {
     return (
       <main className="shell section">
         <h1>Too many lookups</h1>

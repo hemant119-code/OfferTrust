@@ -1,16 +1,18 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { decryptBytes, encryptBytes, makeOfferCode } from "@/lib/crypto";
 import { db } from "@/lib/db";
+import { isPrismaError, UNIQUE_VIOLATION, WRITE_CONFLICT } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
 import { fraudSignals, summarizeRisk, type Signal } from "@/lib/fraud-rules";
 import { analyzeLetter, InvalidLetter } from "@/lib/letter-analysis";
 import { allowRequest } from "@/lib/rate-limit";
 import { appendAudit } from "@/lib/audit-ledger";
+import { minute } from "@/lib/time";
 
 export type LetterPreview = {
   error?: string;
@@ -36,7 +38,7 @@ export type LetterPreview = {
  */
 export async function previewLetter(_previous: LetterPreview, form: FormData): Promise<LetterPreview> {
   const user = await requireUser("CANDIDATE");
-  if (!allowRequest(`candidate-pdf:${user.id}`, 12, 60_000)) return { error: "Try again in a minute." };
+  if (!allowRequest(`candidate-pdf:${user.id}`, 12, minute)) return { error: "Try again in a minute." };
   try {
     const letter = await analyzeLetter(form.get("letter"), user);
     if (letter.sameOwnerDocument || letter.signedForOwner) {
@@ -50,7 +52,7 @@ export async function previewLetter(_previous: LetterPreview, form: FormData): P
       documentSketch: letter.sketch,
       recognizedCompanyId: letter.company?.id,
       fraudSignals: letter.signals,
-      expiresAt: new Date(Date.now() + 30 * 60_000),
+      expiresAt: new Date(Date.now() + 30 * minute),
     };
     await db.uploadDraft.upsert({
       where: { ownerId: user.id },
@@ -103,95 +105,92 @@ export async function submitLetter(
   const offerCode = makeOfferCode();
   const now = new Date();
   try {
-    const result = await db.$transaction(
-      async (transaction) => {
-        const [draft, company] = await Promise.all([
-          transaction.uploadDraft.findFirst({ where: { ownerId: user.id, token, expiresAt: { gt: now } } }),
-          transaction.company.findUnique({ where: { id: companyId }, select: { status: true } }),
-        ]);
-        if (!draft) return "This preview has expired or was replaced. Analyze the PDF again.";
-        if (!company) return "Choose a company from the list.";
-        const existing = await transaction.offer.findFirst({
-          where: {
-            candidateId: user.id,
-            OR: [
-              { documentSha256: draft.documentSha256 },
-              {
-                companyId,
-                role: { equals: fields.role, mode: "insensitive" },
-                offerStatus: { in: ["OFFERED", "ACCEPTED"] },
-                verificationStatus: { notIn: ["REJECTED", "EXPIRED"] },
-                OR: [{ expiresAt: { gt: now } }, { offerStatus: "ACCEPTED" }],
-              },
-            ],
-          },
-          select: { id: true },
+    const result = await serializableTransaction(async (transaction) => {
+      const [draft, company] = await Promise.all([
+        transaction.uploadDraft.findFirst({ where: { ownerId: user.id, token, expiresAt: { gt: now } } }),
+        transaction.company.findUnique({ where: { id: companyId }, select: { status: true } }),
+      ]);
+      if (!draft) return "This preview has expired or was replaced. Analyze the PDF again.";
+      if (!company) return "Choose a company from the list.";
+      const existing = await transaction.offer.findFirst({
+        where: {
+          candidateId: user.id,
+          OR: [
+            { documentSha256: draft.documentSha256 },
+            {
+              companyId,
+              role: { equals: fields.role, mode: "insensitive" },
+              offerStatus: { in: ["OFFERED", "ACCEPTED"] },
+              verificationStatus: { notIn: ["REJECTED", "EXPIRED"] },
+              OR: [{ expiresAt: { gt: now } }, { offerStatus: "ACCEPTED" }],
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      if (existing) return "You already have this file or an active offer for the same company and role.";
+      const signals = fraudSignals.parse(draft.fraudSignals);
+      if (draft.recognizedCompanyId && draft.recognizedCompanyId !== companyId) {
+        signals.push({
+          code: "CLAIMED_COMPANY_MISMATCH",
+          severity: "HIGH",
+          points: 25,
+          message: "The selected company differs from the company name extracted from the letter.",
         });
-        if (existing) return "You already have this file or an active offer for the same company and role.";
-        const signals = fraudSignals.parse(draft.fraudSignals);
-        if (draft.recognizedCompanyId && draft.recognizedCompanyId !== companyId) {
-          signals.push({
-            code: "CLAIMED_COMPANY_MISMATCH",
-            severity: "HIGH",
-            points: 25,
-            message: "The selected company differs from the company name extracted from the letter.",
-          });
-        }
-        const risk = summarizeRisk(signals);
-        // Deleting the draft claims it, so the same preview cannot be submitted twice.
-        const claimed = await transaction.uploadDraft.deleteMany({
-          where: { ownerId: user.id, token, expiresAt: { gt: now } },
-        });
-        if (!claimed.count) return "This preview is no longer available. Analyze the PDF again.";
-        const offer = await transaction.offer.create({
-          data: {
-            ...fields,
-            offerCode,
-            companyId,
-            candidateId: user.id,
-            candidateName: user.name,
-            candidateEmail: user.email,
-            source: "UPLOADED_BY_CANDIDATE",
-            joiningDate: new Date(joiningDate),
-            expiresAt: new Date(`${expiresAt}T23:59:59.999Z`),
-            documentSha256: draft.documentSha256,
-            documentSketch: draft.documentSketch,
-            // Re-encrypt under the offer code so the ciphertext is bound to the new offer, not the draft.
-            documentBytes: encryptBytes(
-              decryptBytes(draft.documentBytes, `draft:${token}`),
-              `offer:${offerCode}`,
-            ),
-            fraudScore: risk.score,
-            fraudSignals: risk.signals,
-            ...(company.status === "VERIFIED" ? { reviewRequest: { create: {} } } : {}),
-            ...(risk.highRisk || user.isBlacklisted
-              ? {
-                  fraudCase: {
-                    create: {
-                      reason: risk.highRisk
-                        ? "High-risk document signals"
-                        : "Manual review required for this account",
-                    },
+      }
+      const risk = summarizeRisk(signals);
+      // Deleting the draft claims it, so the same preview cannot be submitted twice.
+      const claimed = await transaction.uploadDraft.deleteMany({
+        where: { ownerId: user.id, token, expiresAt: { gt: now } },
+      });
+      if (!claimed.count) return "This preview is no longer available. Analyze the PDF again.";
+      const offer = await transaction.offer.create({
+        data: {
+          ...fields,
+          offerCode,
+          companyId,
+          candidateId: user.id,
+          candidateName: user.name,
+          candidateEmail: user.email,
+          source: "UPLOADED_BY_CANDIDATE",
+          joiningDate: new Date(joiningDate),
+          expiresAt: new Date(`${expiresAt}T23:59:59.999Z`),
+          documentSha256: draft.documentSha256,
+          documentSketch: draft.documentSketch,
+          // Re-encrypt under the offer code so the ciphertext is bound to the new offer, not the draft.
+          documentBytes: encryptBytes(
+            decryptBytes(draft.documentBytes, `draft:${token}`),
+            `offer:${offerCode}`,
+          ),
+          fraudScore: risk.score,
+          fraudSignals: risk.signals,
+          ...(company.status === "VERIFIED" ? { reviewRequest: { create: {} } } : {}),
+          ...(risk.highRisk || user.isBlacklisted
+            ? {
+                fraudCase: {
+                  create: {
+                    reason: risk.highRisk
+                      ? "High-risk document signals"
+                      : "Manual review required for this account",
                   },
-                }
-              : {}),
-          },
-          select: { id: true },
-        });
-        await appendAudit(transaction, {
-          actorId: user.id,
-          entityType: "OFFER",
-          entityId: offer.id,
-          action: "UPLOAD_SUBMITTED",
-          metadata: { code: offerCode, verification: "PENDING_VERIFICATION", risk: String(risk.score) },
-        });
-        return null;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+                },
+              }
+            : {}),
+        },
+        select: { id: true },
+      });
+      await appendAudit(transaction, {
+        actorId: user.id,
+        entityType: "OFFER",
+        entityId: offer.id,
+        action: "UPLOAD_SUBMITTED",
+        metadata: { code: offerCode, verification: "PENDING_VERIFICATION", risk: String(risk.score) },
+      });
+      return null;
+    });
     if (result) return { error: result };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) {
+    if (isPrismaError(error, UNIQUE_VIOLATION, WRITE_CONFLICT)) {
       return { error: "The upload changed while submitting. Try again." };
     }
     throw error;

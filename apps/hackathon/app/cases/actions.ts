@@ -1,24 +1,15 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { appendAudit } from "@/lib/audit-ledger";
-import { db } from "@/lib/db";
 import { canRespond, isSubject } from "@/lib/investigation-rules";
 import { allowRequest } from "@/lib/rate-limit";
+import { minute } from "@/lib/time";
+import { trySerializable as serializable } from "@/lib/transactions";
 
 const explanation = z.string().trim().min(20).max(3000);
-
-async function serializable(work: (transaction: Prisma.TransactionClient) => Promise<boolean>) {
-  try {
-    return await db.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return false;
-    throw error;
-  }
-}
 
 /**
  * Any signed-in user, including blacklisted ones, rate limited to 10 per minute. Records a reply only when the
@@ -28,7 +19,7 @@ export async function respondToCase(investigationId: string, form: FormData) {
   const user = await requireUser(undefined, { allowBlacklisted: true });
   const text = explanation.safeParse(form.get("explanation") ?? "");
   if (!z.cuid().safeParse(investigationId).success || !text.success) redirect("/cases?error=length");
-  if (!allowRequest(`case-reply:${user.id}`, 10, 60_000)) redirect("/cases?error=state");
+  if (!allowRequest(`case-reply:${user.id}`, 10, minute)) redirect("/cases?error=state");
   const done = await serializable(async (transaction) => {
     const current = await transaction.investigation.findUnique({
       where: { id: investigationId },
@@ -57,7 +48,7 @@ export async function fileAppeal(entryId: string, form: FormData) {
   const user = await requireUser(undefined, { allowBlacklisted: true });
   const text = explanation.safeParse(form.get("explanation") ?? "");
   if (!z.cuid().safeParse(entryId).success || !text.success) redirect("/cases?error=length");
-  if (!allowRequest(`appeal:${user.id}`, 5, 60_000)) redirect("/cases?error=state");
+  if (!allowRequest(`appeal:${user.id}`, 5, minute)) redirect("/cases?error=state");
   const done = await serializable(async (transaction) => {
     const entry = await transaction.blacklistEntry.findUnique({
       where: { id: entryId },

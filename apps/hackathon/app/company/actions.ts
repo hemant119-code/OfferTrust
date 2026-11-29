@@ -1,14 +1,16 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { sha256 } from "@/lib/crypto";
 import { db } from "@/lib/db";
+import { isPrismaError, UNIQUE_VIOLATION, RECORD_NOT_FOUND } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
 import { organizationChecks, organizationDetails } from "@/lib/organizations";
 import { allowRequest } from "@/lib/rate-limit";
+import { minute, day } from "@/lib/time";
 
 /**
  * Company admin without a company. Creates a PENDING company whose domain matches the admin's email and links
@@ -21,7 +23,7 @@ export async function registerCompany(form: FormData) {
   if (!parsed.success || !organizationChecks(parsed.data, user.email).domain)
     redirect("/company?error=details");
   try {
-    await db.$transaction(async (transaction) => {
+    await serializableTransaction(async (transaction) => {
       const company = await transaction.company.create({ data: parsed.data });
       await transaction.user.update({
         where: { id: user.id, role: "COMPANY_ADMIN", companyId: null },
@@ -29,7 +31,7 @@ export async function registerCompany(form: FormData) {
       });
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2025"].includes(error.code)) {
+    if (isPrismaError(error, UNIQUE_VIOLATION, RECORD_NOT_FOUND)) {
       redirect("/company?error=duplicate");
     }
     throw error;
@@ -50,7 +52,7 @@ export async function inviteRecruiter(_state: InviteState, form: FormData): Prom
     .max(254)
     .safeParse(String(form.get("email") ?? "").toLowerCase());
   if (!email.success || !user.companyId) return { error: "Enter a recruiter’s company email address." };
-  if (!allowRequest(`invite:${user.id}`, 10, 60_000)) return { error: "Try again in a minute." };
+  if (!allowRequest(`invite:${user.id}`, 10, minute)) return { error: "Try again in a minute." };
   const company = await db.company.findFirst({
     where: { id: user.companyId, status: "VERIFIED", officialDomains: { has: email.data.split("@")[1] } },
     select: { id: true },
@@ -62,7 +64,7 @@ export async function inviteRecruiter(_state: InviteState, form: FormData): Prom
   const token = randomBytes(32).toString("base64url");
   const invite = {
     tokenHash: sha256(Buffer.from(token)),
-    expiresAt: new Date(Date.now() + 86_400_000),
+    expiresAt: new Date(Date.now() + day),
     claimedAt: null,
   };
   await db.recruiterInvite.upsert({
