@@ -7,10 +7,9 @@ const { auth } = NextAuth(authConfig);
 
 export default auth((request) => {
   const role = request.auth?.user.role;
-  if (!role) return NextResponse.redirect(new URL("/login", request.url));
-  if (!canAccessDashboard(role, request.nextUrl.pathname)) {
-    return NextResponse.redirect(new URL(dashboards[role], request.url));
-  }
+  const destination = !role ? "/login" :
+    canAccessDashboard(role, request.nextUrl.pathname) ? null : dashboards[role];
+  if (destination) return new NextResponse(null, { status: 307, headers: { Location: destination } });
 });
 
 export const config = {
