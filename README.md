@@ -143,4 +143,3 @@ In the Vercel project, set the production `DATABASE_URL`, `AUTH_SECRET`, `DOCUME
 | --- | --- |
 | `apps/hackathon` | The submitted app. Everything above refers to it |
 | `docs` | [AI usage](docs/AI_USAGE.md), [decisions](docs/DECISIONS.md), [plan](docs/PLAN.md), [hackathon brief](docs/HACKATHON_BRIEF.md) and screenshots |
-| `legacy` | An earlier FastAPI and Next.js prototype, kept for reference and not part of the submission. See [its README](legacy/README.md) |

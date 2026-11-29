@@ -67,32 +67,3 @@ jobs:
         with:
           name: playwright-report
           path: apps/hackathon/playwright-report
-  legacy:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: legacy
-    env:
-      OFFERTRUST_DEMO: "1"
-      PYTHONPATH: apps/api:apps/worker
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: legacy/package-lock.json
-      - run: pip install -r apps/api/requirements.txt
-      - run: ruff check .
-      - run: pytest
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      # Named browser smoke: the homepage loads and shows its main heading (legacy/apps/web/e2e/home.spec.ts).
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
