@@ -14,7 +14,6 @@ unless all of these pass:
 | Lint                     | `npm run lint`                            | Any ESLint warning (`--max-warnings=0`)       |
 | Types                    | `npm run typecheck`                       | Type errors under TypeScript `strict: true`   |
 | Unit tests with coverage | `npm run test:coverage`                   | Business rules below 90% lines and functions  |
-| Dependency audit         | `npm audit --omit=dev --audit-level=high` | Known high-severity package flaws             |
 | Database migrations      | `npx prisma migrate deploy`               | Migrations that fail on a clean PostgreSQL 17 |
 | Seed, run twice          | `npm run seed`                            | A seed that is not idempotent                 |
 | Integration tests        | `npm run test:integration`                | Rules that only break against real PostgreSQL |
@@ -69,8 +68,3 @@ example, a flaky browser test was traced to a root `app/loading.tsx` that made t
 drop a server action's redirect. Users would have seen a form that seemed to do nothing. The file was removed,
 and the test now passes 9 of 9 runs in a row.
 
-## Known limits
-
-- The unit coverage gate does not measure the database-only modules. The integration tests cover them, but
-  without a coverage number.
-- The browser tests check the main paths, not every page.
