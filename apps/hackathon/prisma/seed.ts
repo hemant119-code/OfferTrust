@@ -68,6 +68,43 @@ async function seed() {
   await seedSignedOffer(recruiter, candidate, company, company.privateKeyEnc);
   await seedRejectedOffer(recruiter, candidate, company);
   await seedAuditSnapshots();
+  await seedInvestigations(candidate);
+}
+
+/** One published blacklist entry and one fresh case, so the fraud workflow has something to show. */
+async function seedInvestigations(candidate: User) {
+  if (await db.investigation.count()) return;
+  const [first, second] = await Promise.all(["admin1@offertrust.test", "admin2@offertrust.test"].map((email) =>
+    db.user.findUniqueOrThrow({ where: { email }, select: { id: true } })));
+  const now = new Date();
+  await db.$transaction(async (transaction) => {
+    const reason = "Lookalike of Acme Technologies’ domain used to demand a registration fee from candidates.";
+    const listed = await transaction.investigation.create({
+      data: {
+        subjectType: "DOMAIN", subjectRef: "acme-careers.co", subjectLabel: "acme-careers.co", status: "BLACKLISTED",
+        responseSkipReason: "External lookalike domain with no OfferTrust account to notify.",
+        decisionReason: reason, decidedAt: now,
+        reports: { create: { reporterId: candidate.id, category: "FEE_DEMAND",
+          description: "Fictional demo report: an email from hr@acme-careers.co asked for a refundable training fee before joining." } },
+        approvals: { create: [{ adminId: first.id, reason }, { adminId: second.id, reason: "Confirmed the domain is not on Acme’s official list and the fee demand." }] },
+        entry: { create: {
+          subjectType: "DOMAIN", subjectRef: "acme-careers.co", publicLabel: "acme-careers.co", category: "FEE_DEMAND", reason,
+          reviewAt: new Date(now.getTime() + 365 * day),
+        } },
+      },
+    });
+    for (const action of ["CASE_OPENED", "INVESTIGATION_STARTED", "RESPONSE_NOT_APPLICABLE", "BLACKLIST_APPROVED", "BLACKLIST_APPROVED", "BLACKLISTED"]) {
+      await appendAudit(transaction, { actorId: null, entityType: "INVESTIGATION", entityId: listed.id, action, metadata: { seeded: "true" } });
+    }
+    const open = await transaction.investigation.create({
+      data: {
+        subjectType: "UPI", subjectRef: "careers.fee@ybl", subjectLabel: "careers.fee@ybl",
+        reports: { create: { reporterEmail: "student@example.test", category: "FEE_DEMAND",
+          description: "Fictional demo report: a WhatsApp recruiter asked me to pay ₹2,500 to careers.fee@ybl to confirm my interview slot." } },
+      },
+    });
+    await appendAudit(transaction, { actorId: null, entityType: "INVESTIGATION", entityId: open.id, action: "CASE_OPENED", metadata: { seeded: "true" } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }
 
 async function seedRejectedOffer(recruiter: User, candidate: User, company: Company) {

@@ -37,7 +37,7 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); }
 .stack { display: grid; gap: 1rem; }
 .narrow { max-width: 29rem; }
 label { display: grid; gap: 0.35rem; font-weight: 630; }
-input, select { min-height: 42px; border: 1px solid var(--line); border-radius: 0.45rem; background: white; padding: 0.55rem 0.7rem; width: 100%; }
+input, select, textarea { min-height: 42px; border: 1px solid var(--line); border-radius: 0.45rem; background: white; padding: 0.55rem 0.7rem; width: 100%; }
 :focus-visible { outline: 3px solid #a86232; outline-offset: 2px; }
 .demo { margin-top: 2.2rem; }
 .demo h2 { margin-bottom: 0.7rem; }

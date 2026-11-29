@@ -54,7 +54,10 @@ export default async function VerificationResult({ params }: { params: Promise<{
         ) : <p>{offer ? "This record could not be confirmed as a signed offer." : "No record matches this ID."}</p>}
         {offer?.company.status === "BLACKLISTED" && <p className="error">This company has been blacklisted.</p>}
       </section>
-      <Link href="/verify" className="button button-outline mt-5">Check another offer</Link>
+      <div className="actions mt-5">
+        <Link href="/verify" className="button button-outline">Check another offer</Link>
+        {state !== "Verified" && <Link href={offer ? `/report?offer=${offer.offerCode}` : "/report"} className="button button-outline">Report this offer</Link>}
+      </div>
     </main>
   );
 }
