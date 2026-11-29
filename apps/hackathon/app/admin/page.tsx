@@ -1,0 +1,42 @@
+import { Workspace } from "@/components/workspace";
+import { requireUser } from "@/lib/access";
+import { db } from "@/lib/db";
+import { organizationChecks } from "@/lib/organizations";
+import { reviewCompany } from "./actions";
+
+export default async function Admin({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const user = await requireUser("ADMIN");
+  const { error } = await searchParams;
+  const companies = await db.company.findMany({
+    select: {
+      id: true, legalName: true, status: true, website: true, officialDomains: true, registrationId: true,
+      members: { where: { role: "COMPANY_ADMIN" }, select: { email: true } },
+    },
+    orderBy: { legalName: "asc" },
+  });
+  return (
+    <Workspace user={user} title="Platform administration">
+      <section className="card stack"><h2>Organizations</h2>
+        {error && <p className="error" role="alert">The verification could not be recorded. Check the organization’s details.</p>}
+        <ul className="data-list">
+          {companies.map((company) => {
+            const checks = organizationChecks(company, company.members[0]?.email);
+            return (
+              <li key={company.id}><strong>{company.legalName}</strong>{company.status}
+                {company.status === "PENDING" && <>
+                  <p className="mt-1">Website domain {checks.domain ? "matches company admin" : "needs confirmation"} · CIN/GSTIN format {checks.registrationId ? "valid" : "invalid"}</p>
+                  <form action={reviewCompany} className="actions mt-3">
+                    <input type="hidden" name="id" value={company.id} />
+                    {checks.domain && checks.registrationId && <button className="button" name="decision" value="approve">Approve</button>}
+                    <button className="button button-outline" name="decision" value="reject">Reject</button>
+                  </form>
+                </>}
+              </li>
+            );
+          })}
+        </ul>
+        {!companies.length && <p>No organizations registered.</p>}
+      </section>
+    </Workspace>
+  );
+}

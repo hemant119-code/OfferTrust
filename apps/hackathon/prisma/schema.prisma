@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDATE
+  HR
+  COMPANY_ADMIN
+  COORDINATOR
+  ADMIN
+}
+
+enum CompanyStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  BLACKLISTED
+}
+
+model Institution {
+  id     String @id @default(cuid())
+  name   String @unique
+  domain String @unique
+  city   String
+  users  User[]
+}
+
+model Company {
+  id                String        @id @default(cuid())
+  legalName         String
+  brandName         String
+  website           String
+  registrationId    String        @unique
+  officialDomains   String[]
+  status            CompanyStatus @default(PENDING)
+  neverChargesFees  Boolean       @default(true)
+  verifiedAt        DateTime?
+  verifiedById      String?
+  publicKey         String?
+  privateKeyEnc     Bytes?
+  members           User[]
+  offers            Offer[]
+  invitations       RecruiterInvite[]
+  createdAt         DateTime      @default(now())
+}
+
+model User {
+  id             String       @id @default(cuid())
+  name           String
+  email          String       @unique
+  passwordHash   String
+  role           Role
+  phone          String?
+  institutionId  String?
+  institution    Institution? @relation(fields: [institutionId], references: [id])
+  companyId      String?
+  company        Company?     @relation(fields: [companyId], references: [id])
+  isBlacklisted  Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  candidate      CandidateProfile?
+  receivedOffers Offer[]      @relation("CandidateOffers")
+  issuedOffers   Offer[]      @relation("IssuedOffers")
+}
+
+enum Visibility {
+  HIDDEN
+  EXISTENCE_ONLY
+  SUMMARY
+  FULL
+}
+
+model CandidateProfile {
+  userId                 String     @id
+  user                   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  candidateCode          String     @unique
+  rollNo                 String?
+  skills                 String[]
+  shareWithPlacementCell Boolean    @default(true)
+  offerVisibility        Visibility @default(EXISTENCE_ONLY)
+}
+
+enum VerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum OfferStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+  JOINED
+}
+
+enum OfferSource {
+  ISSUED_BY_COMPANY
+  UPLOADED_BY_CANDIDATE
+}
+
+model Offer {
+  id                 String             @id @default(cuid())
+  offerCode          String             @unique
+  companyId          String
+  company            Company            @relation(fields: [companyId], references: [id])
+  issuedById         String?
+  issuedBy           User?              @relation("IssuedOffers", fields: [issuedById], references: [id])
+  candidateId        String?
+  candidate          User?              @relation("CandidateOffers", fields: [candidateId], references: [id])
+  candidateEmail     String
+  candidateName      String
+  role               String
+  location           String
+  ctc                Int
+  fixed              Int
+  variable           Int
+  joiningBonus       Int                @default(0)
+  currency           String             @default("INR")
+  joiningDate        DateTime
+  expiresAt          DateTime
+  source             OfferSource        @default(ISSUED_BY_COMPANY)
+  verificationStatus VerificationStatus @default(PENDING_VERIFICATION)
+  offerStatus        OfferStatus        @default(OFFERED)
+  signature          String?
+  documentBytes      Bytes?
+  documentSha256     String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([candidateId, createdAt])
+  @@index([companyId, createdAt])
+  @@index([candidateEmail])
+}
+
+model RecruiterInvite {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id])
+  email      String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  claimedAt  DateTime?
+
+  @@unique([companyId, email])
+}

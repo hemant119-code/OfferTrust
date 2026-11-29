@@ -1,5 +1,72 @@
 # OfferTrust
 
+## PromptWars hackathon app
+
+Students can receive several recruitment offers in one placement cycle. Candidates need to find out who actually sent an offer. Recruiters need a reliable way to check shared offers, and candidates need control over their compensation data.
+
+The [hackathon app](apps/hackathon) runs in a single Next.js project with Prisma, PostgreSQL and Auth.js. It connects recruiters to approved companies, creates signed offer letters with QR codes and lets anyone verify a signed record by OfferTrust ID.
+
+**Vercel project** [offertrust-hackathon](https://vercel.com/hsalpha-code/offertrust-hackathon). Database and live demo status are tracked below.
+
+### Run the hackathon app
+
+Use Node.js 22 and a PostgreSQL database. In `apps/hackathon`, copy `.env.example` to `.env`, set `DATABASE_URL`, set `AUTH_SECRET` to a random secret and set `DOCUMENT_ENCRYPTION_KEY` to 32 random bytes encoded as 64 hexadecimal characters. Set `DEMO_MODE=true` for fictional data and `APP_URL` to the address you will use to open the app.
+
+```sh
+cd apps/hackathon
+npm ci
+npx prisma migrate deploy
+npm run seed
+npm run dev
+```
+
+Open http://localhost:3000. Run `npm run lint`, `npm test`, and `npm run build` from the same directory.
+
+### Demo walkthrough
+
+All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page offers a one-click switcher.
+
+1. Open `/verify` and enter `OT-2026-ACME23`. Confirm Acme Technologies and the verified signature. The result shows issuer, role and status.
+2. Sign in as Ravi (`ravi@student.test`). Find the offer in My offers and download its PDF.
+3. Sign in as Priya (`priya.hr@acme.test`). Issue an offer to `ananya@student.test` with a future expiry and joining date. Download the PDF and open the QR link.
+4. Sign in as Ananya (`ananya@student.test`). Check that the offer and compensation appear in My offers.
+5. Sign in as Globex HR (`hr@globex.test`). Try downloading the Acme offer PDF. The server returns 404.
+6. To try organization enrollment, use `admin@newfield.test` with website `https://newfield.test`, official domain `newfield.test` and CIN `U12345MH2020PTC000006`. Approve it from `admin1@offertrust.test`. Sign back in as the company admin to create a single-use recruiter invitation.
+
+### Requirement coverage
+
+| Requirement | Route or component | Status |
+| --- | --- | --- |
+| Role-based workspaces | `/candidate`, `/hr`, `/company`, `/coordinator`, `/admin` | Seeded sign-in and server-side role checks |
+| Company and recruiter verification | `/company`, `/admin`, `/invite/[token]` | Registration checks, admin decision and single-use invitation |
+| Official offer issuance | `/hr` | Ed25519 signature and QR PDF |
+| Public offer verification | `/verify/[code]` | Offer ID and signature check, expiry on read |
+| Candidate offers | `/candidate` | Compensation and owner-scoped PDF download |
+| Candidate uploads, fraud detection and recruiter review | | Pending |
+| Offer lifecycle and audit trail | | Pending |
+| Candidate consent and HR lookup | | Pending |
+| Fraud reports, blacklist and appeals | | Pending |
+| Transparency and placement analytics | `/coordinator` | Institution and registered candidate count only |
+| AI extraction and assessment | | Pending |
+
+```mermaid
+flowchart LR
+  Browser --> Next[Next.js pages and server actions]
+  Next --> Auth[Auth.js credentials and JWT]
+  Next --> Prisma
+  Auth --> Prisma
+  Prisma --> Postgres[(PostgreSQL)]
+  Next --> Crypto[Ed25519 and AES-256-GCM]
+```
+
+### Security and deployment
+
+Credentials are hashed with bcrypt. Protected pages check the role at the route and reload account permissions on the server. Offer downloads require current ownership, company membership or platform administrator access. The AES-256-GCM ciphertext and SHA-256 document digest are stored in PostgreSQL. The digest is part of the Ed25519-signed payload. Public verification omits candidate and compensation details.
+
+In the Vercel project, set the production `DATABASE_URL`, `AUTH_SECRET`, `DOCUMENT_ENCRYPTION_KEY`, and `APP_URL`. Set `DEMO_MODE=true` for the dedicated fictional demo database. Apply `npx prisma migrate deploy` and `npm run seed` with the same database URL, encryption key and app URL. Deploy from `apps/hackathon` with `vercel deploy --prod`. Verify `/api/health`, seeded sign-in and `/verify/OT-2026-ACME23` after deployment. [Vercel CLI deployment guide](https://vercel.com/docs/projects/deploy-from-cli)
+
+### Original workspace
+
 OfferTrust verifies recruitment offers and surfaces document and contact risks. The platform is being built in the phases defined in [the brief](OFFERTRUST_AGENT_PROMPT.md). See [architecture](docs/ARCHITECTURE.md), [decisions](DECISIONS.md) and [security](SECURITY.md).
 
 ## Local development
