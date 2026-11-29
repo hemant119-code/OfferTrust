@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.requests import Request
 
-from . import auth, config
+from . import auth, companies, config, offers, transparency
 from .db import Base, engine
 
 
@@ -17,6 +17,9 @@ async def lifespan(_):
 
 app = FastAPI(title="OfferTrust API", version="0.1.0", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(companies.router)
+app.include_router(offers.router)
+app.include_router(transparency.router)
 
 
 @app.middleware("http")

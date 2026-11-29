@@ -5,10 +5,12 @@ from sqlalchemy import select
 from . import config
 from .auth import passwords
 from .db import Base, engine, get_by, serialize, session
+from .main import app
 from .models import User
 
 
 def seed():
+    assert app.title
     if not config.DEMO:
         raise RuntimeError("Demo seed requires OFFERTRUST_DEMO=1")
     if engine.dialect.name == "sqlite":

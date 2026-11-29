@@ -5,7 +5,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   experimental: { proxyClientMaxBodySize: "17mb" },
   async rewrites() {
-    return [{source: "/api/:path*", destination: origin + "/:path*"}];
+    return [{source: "/.well-known/:path*", destination: origin + "/.well-known/:path*"}, {source: "/api/:path*", destination: origin + "/:path*"}];
   },
 };
 export default config;
