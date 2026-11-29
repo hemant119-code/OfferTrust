@@ -7,7 +7,13 @@ import { checkSignedRecord, ownershipSignals, templateSignals } from "@/lib/lett
 import { day } from "@/lib/time";
 import { aiIsConfigured, aiRiskSignal, reviewWithAi } from "@/lib/ai";
 import { buildAiEvidence, groundCompensation } from "@/lib/ai-evidence";
-import { externalSubjects, matchBlacklist, subjectLabels } from "@/lib/investigation-rules";
+import {
+  externalSubjects,
+  letterIdentifiers,
+  matchBlacklist,
+  subjectLabels,
+} from "@/lib/investigation-rules";
+import { roleBenchmark } from "@/lib/contributions";
 import {
   extractOfferFields,
   identifyCompany,
@@ -115,17 +121,6 @@ function loadRoster(company: CompanyRow | undefined, emails: string[]) {
   });
 }
 
-/** Verified CTCs for the same role, sorted, so the middle row is the median. */
-function loadVerifiedCtc(role: string | undefined) {
-  if (!role) return Promise.resolve([]);
-  return db.offer.findMany({
-    where: { role: { equals: role, mode: "insensitive" }, verificationStatus: "VERIFIED", ctc: { gt: 0 } },
-    orderBy: { ctc: "asc" },
-    select: { ctc: true },
-    take: 201,
-  });
-}
-
 /**
  * Template sketches of letters already known to be bad. Public checks compare only against rejected
  * letters; a signed-in candidate's upload is also compared against letters with an open fraud case.
@@ -146,12 +141,24 @@ function loadScamTemplates(sketch: number[], owner: Owner | undefined) {
   });
 }
 
-/** Any domain, email, phone, UPI ID or document hash in the letter that is on the active public blacklist. */
+/**
+ * Any domain, email, phone, UPI ID or document hash in the letter that is on the active public blacklist.
+ * Looks up only the letter's own identifiers by exact value, through the (subjectType, subjectRef, status)
+ * index, so the work per check does not grow with the list and no listed entry is ever cut off by a cap.
+ */
 async function blacklistSignals(text: string, emails: string[], digest: string): Promise<Signal[]> {
+  const identifiers = letterIdentifiers({ text, emails, digest });
   const entries = await db.blacklistEntry.findMany({
-    where: { status: "ACTIVE", subjectType: { in: [...externalSubjects] } },
+    where: {
+      status: "ACTIVE",
+      OR: Object.entries(identifiers)
+        .filter(([, refs]) => refs.length)
+        .map(([subjectType, refs]) => ({
+          subjectType: subjectType as (typeof externalSubjects)[number],
+          subjectRef: { in: refs },
+        })),
+    },
     select: { subjectType: true, subjectRef: true },
-    take: 5_000,
   });
   const listed = matchBlacklist({ text, emails, digest }, entries);
   if (!listed.length) return [];
@@ -239,9 +246,10 @@ export async function analyzeLetter(file: FormDataEntryValue | null, owner?: Own
     company?.legalName ?? "",
     owner?.name ?? "",
   ]);
-  const [roster, verifiedCtc, templates] = await Promise.all([
+  const [roster, benchmark, templates] = await Promise.all([
     loadRoster(company, fields.emails),
-    loadVerifiedCtc(fields.role),
+    // Only the published, opted-in, k-anonymous median may influence a (possibly public) result.
+    roleBenchmark(fields.role),
     loadScamTemplates(sketch, owner),
   ]);
 
@@ -250,7 +258,7 @@ export async function analyzeLetter(file: FormDataEntryValue | null, owner?: Own
     fields,
     company,
     edited,
-    medianCtc: verifiedCtc[Math.floor(verifiedCtc.length / 2)]?.ctc,
+    medianCtc: benchmark,
     hrEmails: roster.map(({ email }) => email),
     blacklistedDomains: companies
       .filter(({ status }) => status === "BLACKLISTED")

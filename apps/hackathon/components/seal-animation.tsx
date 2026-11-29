@@ -1,5 +1,30 @@
-/** Looping illustration: a letter is scanned, its QR resolves and the signed seal stamps it. Pure SVG + CSS. */
+"use client";
+
+import { useState } from "react";
+
+/**
+ * Looping illustration: a letter is scanned, its QR resolves and the signed seal stamps it. Pure SVG + CSS.
+ * The loop runs longer than five seconds next to page content, so a keyboard-reachable button pauses it
+ * (WCAG 2.2.2). Reduced-motion users already get a still image from the CSS.
+ */
 export function SealAnimation() {
+  const [paused, setPaused] = useState(false);
+  return (
+    <div className="seal-wrap">
+      <SealScene paused={paused} />
+      <button
+        type="button"
+        className="button button-outline seal-toggle"
+        aria-pressed={paused}
+        onClick={() => setPaused((value) => !value)}
+      >
+        {paused ? "Play animation" : "Pause animation"}
+      </button>
+    </div>
+  );
+}
+
+function SealScene({ paused }: { paused: boolean }) {
   const lines = [
     [64, 92, 150],
     [64, 108, 170],
@@ -24,7 +49,7 @@ export function SealAnimation() {
   ];
   return (
     <svg
-      className="seal-scene"
+      className={paused ? "seal-scene paused" : "seal-scene"}
       viewBox="0 0 320 320"
       role="img"
       aria-label="An offer letter is scanned and stamped as verified"

@@ -25,7 +25,7 @@ export default async function Candidate() {
       expiresAt: true,
       fraudSignals: true,
       reviewRequest: { select: { decisionNote: true } },
-      company: { select: { brandName: true } },
+      company: { select: { brandName: true, status: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -69,7 +69,10 @@ export default async function Candidate() {
                     {money.format(offer.variable)} variable
                   </p>
                   <p>
-                    {statusLabels[effectiveVerification(offer)]} · {statusLabels[offer.offerStatus]}
+                    {offer.company.status === "BLACKLISTED"
+                      ? "Employer blacklisted"
+                      : statusLabels[effectiveVerification(offer)]}{" "}
+                    · {statusLabels[offer.offerStatus]}
                   </p>
                   <div className="actions mt-2">
                     <Link className="underline" href={`/candidate/${offer.offerCode}`}>

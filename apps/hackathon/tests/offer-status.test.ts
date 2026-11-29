@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candidateTransitions, effectiveVerification } from "../lib/offer-status";
+import { candidateTransitions, effectiveVerification, employerTrusted } from "../lib/offer-status";
 import { checkLedger, genesisHash, ledgerHash } from "../lib/audit-ledger";
 
 describe("offer lifecycle", () => {
@@ -8,7 +8,15 @@ describe("offer lifecycle", () => {
     offerStatus: "OFFERED",
     verificationStatus: "VERIFIED",
     expiresAt: new Date("2026-12-01"),
+    company: { status: "VERIFIED" },
   } as const;
+  it("blocks accepting and joining once the employer is blacklisted, but still allows leaving", () => {
+    const blacklisted = { ...offer, company: { status: "BLACKLISTED" } } as const;
+    expect(candidateTransitions(blacklisted, now)).toEqual(["DECLINED"]);
+    expect(candidateTransitions({ ...blacklisted, offerStatus: "ACCEPTED" }, now)).toEqual(["WITHDRAWN"]);
+    expect(employerTrusted(blacklisted, now)).toBe(false);
+    expect(employerTrusted(offer, now)).toBe(true);
+  });
   it("enforces ordered candidate transitions and terminal states", () => {
     expect(candidateTransitions(offer, now)).toEqual(["ACCEPTED", "DECLINED"]);
     expect(candidateTransitions({ ...offer, offerStatus: "ACCEPTED" }, now)).toEqual(["JOINED", "WITHDRAWN"]);

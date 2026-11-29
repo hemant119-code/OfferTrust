@@ -103,35 +103,64 @@ export function publicLabel(type: ReportSubject, label: string) {
   }
 }
 
-/** Finds active external blacklist entries referenced by an uploaded letter. */
+/** Most identifiers of each kind taken from one letter, so a crafted PDF cannot build a huge query. */
+const maxIdentifiersPerKind = 200;
+// Whole tokens only: a token may not continue into neighbouring letters, digits, dots or dashes.
+// Hosts exclude an email's local part (followed by "@") and its domain part (preceded by "@").
+const hostToken =
+  /(?<![a-z0-9@._-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?![a-z0-9@-]|\.[a-z0-9])/g;
+const upiToken = /(?<![a-z0-9._-])[a-z0-9._-]{2,64}@[a-z]{2,32}(?![a-z0-9-]|\.[a-z0-9])/g;
+// A run of 10-13 digits that may be split by spaces, dots, dashes or brackets, with an optional leading +.
+const phoneToken = /(?<![\d+])\+?\d(?:[\s().-]{0,2}\d){9,12}(?!\d)/g;
+
+/**
+ * Every identifier in a letter that could appear on the blacklist, in the canonical form that
+ * normalizeIdentifier stores. Used to query the blacklist by exact value through its index, and to match.
+ *
+ * Domain policy: a listed domain matches itself and its subdomains (mail.scam.co matches scam.co), so each
+ * host also contributes its parent domains. It never matches a different host that merely starts or ends with
+ * the same text (scam.co.uk, notscam.co). Phones match only as a whole 10-13 digit number.
+ */
+export function letterIdentifiers(input: { text: string; emails: string[]; digest: string }) {
+  const text = input.text.toLowerCase();
+  const cap = (values: Iterable<string | null>) =>
+    [...new Set([...values].filter((value): value is string => Boolean(value)))].slice(
+      0,
+      maxIdentifiersPerKind,
+    );
+  const hosts = cap([
+    ...input.emails.map((email) => normalizeIdentifier("DOMAIN", email.split("@")[1] ?? "")),
+    // An email's domain part is skipped by the lookbehind on "@", and added from `emails` above.
+    ...Array.from(text.matchAll(hostToken), ([host]) => normalizeIdentifier("DOMAIN", host)),
+  ]);
+  const domains = cap(
+    hosts.flatMap((host) => {
+      const labels = host.split(".");
+      return labels.slice(0, -1).map((_, index) => labels.slice(index).join("."));
+    }),
+  );
+  return {
+    DOMAIN: domains,
+    EMAIL: cap(input.emails.map((email) => normalizeIdentifier("EMAIL", email))),
+    PHONE: cap(Array.from(text.matchAll(phoneToken), ([phone]) => normalizeIdentifier("PHONE", phone))),
+    UPI: cap(Array.from(text.matchAll(upiToken), ([upi]) => normalizeIdentifier("UPI", upi))),
+    // Older entries were stored with a "sha256:" prefix, so both spellings are looked up.
+    DOCUMENT: [input.digest, `sha256:${input.digest}`],
+  } satisfies Record<(typeof externalSubjects)[number], string[]>;
+}
+
+/** Finds active external blacklist entries referenced by an uploaded letter, comparing whole identifiers. */
 export function matchBlacklist(
   input: { text: string; emails: string[]; digest: string },
   entries: { subjectType: ReportSubject; subjectRef: string }[],
 ) {
-  const text = input.text.toLowerCase();
-  const compactDigits = text.replace(/[\s().-]/g, "");
-  const domains = new Set(input.emails.map((email) => email.split("@")[1]));
+  const found = letterIdentifiers(input);
   return entries.filter(({ subjectType, subjectRef }) => {
-    switch (subjectType) {
-      case "DOMAIN":
-        // The domain as a standalone host (optionally with www.), not as the tail of a longer domain.
-        return (
-          domains.has(subjectRef) ||
-          new RegExp(`(?:^|[^a-z0-9.-])(?:www\\.)?${subjectRef.replaceAll(".", "\\.")}(?![a-z0-9-])`).test(
-            text,
-          )
-        );
-      case "EMAIL":
-        return input.emails.includes(subjectRef);
-      case "PHONE":
-        return compactDigits.includes(subjectRef);
-      case "UPI":
-        return text.includes(subjectRef);
-      case "DOCUMENT":
-        return input.digest === subjectRef;
-      default:
-        return false;
-    }
+    if (!(subjectType in found)) return false;
+    const kind = subjectType as keyof typeof found;
+    // Entries are stored normalized; normalizing again also tolerates older raw values such as "+91…".
+    const ref = kind === "DOCUMENT" ? subjectRef : (normalizeIdentifier(kind, subjectRef) ?? subjectRef);
+    return found[kind].includes(ref);
   });
 }
 

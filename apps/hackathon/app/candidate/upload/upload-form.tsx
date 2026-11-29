@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { RiskSummary } from "@/components/risk-summary";
 import { previewLetter, submitLetter, type LetterPreview } from "./actions";
@@ -14,9 +14,16 @@ function ConfirmLetter({
 }) {
   const [state, action, pending] = useActionState(submitLetter, {});
   const { fields } = preview;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The upload button disappears behind the new section, so move focus to its heading. Screen readers then
+  // announce the result, and keyboard users continue from the review form instead of the page top.
+  // `key={token}` remounts this component for each preview, so this runs once per analysis.
+  useEffect(() => heading.current?.focus(), []);
   return (
-    <section className="card stack">
-      <h2>Review extracted details</h2>
+    <section className="card stack" aria-labelledby="review-heading">
+      <h2 id="review-heading" ref={heading} tabIndex={-1}>
+        Review extracted details
+      </h2>
       {preview.risk && <RiskSummary {...preview.risk} />}
       {preview.aiPrefill && (
         <p>

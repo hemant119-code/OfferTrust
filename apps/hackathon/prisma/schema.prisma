@@ -64,6 +64,8 @@ model User {
   companyId      String?
   company        Company?     @relation(fields: [companyId], references: [id])
   isBlacklisted  Boolean      @default(false)
+  /// Fictional account created by the seed. Sign-in is refused unless DEMO_MODE is "true".
+  isDemo         Boolean      @default(false)
   createdAt      DateTime     @default(now())
   candidate      CandidateProfile?
   uploadDraft    UploadDraft?
@@ -253,6 +255,17 @@ model UploadDraft {
   fraudSignals  Json
   recognizedCompanyId String?
   expiresAt     DateTime
+
+  @@index([expiresAt])
+}
+
+/// One fixed window of the shared rate limiter. Shared by every server instance, unlike an in-memory map.
+model RateLimitWindow {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
 
 enum ReviewStatus {

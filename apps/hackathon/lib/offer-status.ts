@@ -1,6 +1,8 @@
-import type { OfferStatus, VerificationStatus } from "@prisma/client";
+import type { CompanyStatus, OfferStatus, VerificationStatus } from "@prisma/client";
 
 type OfferState = { offerStatus: OfferStatus; verificationStatus: VerificationStatus; expiresAt: Date };
+/** Offer state plus the issuer's CURRENT status, read at decision time rather than stored on the offer. */
+type CandidateOfferState = OfferState & { company: { status: CompanyStatus } };
 
 /** Verification status as shown to users: an open (OFFERED) offer past its expiry reads as EXPIRED; REJECTED always wins. */
 export function effectiveVerification(offer: OfferState, now = new Date()): VerificationStatus {
@@ -8,19 +10,29 @@ export function effectiveVerification(offer: OfferState, now = new Date()): Veri
   return offer.offerStatus === "OFFERED" && offer.expiresAt <= now ? "EXPIRED" : offer.verificationStatus;
 }
 
-type CandidateTransition = "ACCEPTED" | "DECLINED" | "JOINED" | "WITHDRAWN";
+export type CandidateTransition = "ACCEPTED" | "DECLINED" | "JOINED" | "WITHDRAWN";
 
 /**
- * Status changes a candidate may make. Accepting and joining require a verified offer;
- * declining an open, unexpired offer or withdrawing an accepted one does not.
+ * The single trust rule shared by public verification and candidate actions: the offer is verified AND its
+ * employer is still VERIFIED now. A company blacklisted after issuing an offer fails this check.
  */
-export function candidateTransitions(offer: OfferState, now = new Date()): CandidateTransition[] {
+export function employerTrusted(offer: CandidateOfferState, now = new Date()) {
+  return effectiveVerification(offer, now) === "VERIFIED" && offer.company.status === "VERIFIED";
+}
+
+/**
+ * Status changes a candidate may make. Accepting and joining require a trusted offer (see employerTrusted);
+ * declining an open, unexpired offer or withdrawing an accepted one is always allowed, so a candidate can
+ * still walk away from a blacklisted employer.
+ */
+export function candidateTransitions(offer: CandidateOfferState, now = new Date()): CandidateTransition[] {
   const verification = effectiveVerification(offer, now);
+  const trusted = employerTrusted(offer, now);
   if (offer.offerStatus === "OFFERED" && verification !== "EXPIRED") {
-    return verification === "VERIFIED" ? ["ACCEPTED", "DECLINED"] : ["DECLINED"];
+    return trusted ? ["ACCEPTED", "DECLINED"] : ["DECLINED"];
   }
   if (offer.offerStatus === "ACCEPTED") {
-    return verification === "VERIFIED" ? ["JOINED", "WITHDRAWN"] : ["WITHDRAWN"];
+    return trusted ? ["JOINED", "WITHDRAWN"] : ["WITHDRAWN"];
   }
   return [];
 }

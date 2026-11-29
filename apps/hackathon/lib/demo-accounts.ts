@@ -1,5 +1,13 @@
 import type { Role } from "@prisma/client";
 
+/**
+ * True when an account must not be used because it is fictional and demo mode is off. An account counts as
+ * fictional if the seed flagged it (isDemo, which covers generated cohorts) or it is on the list below.
+ */
+export function demoAccessRefused(user: { email: string; isDemo: boolean }, demoMode: boolean) {
+  return !demoMode && (user.isDemo || demoEmails.has(user.email.toLowerCase()));
+}
+
 export const demoAccounts = [
   // Candidates
   { email: "ananya@student.test", name: "Ananya Rao", role: "CANDIDATE" },
@@ -55,3 +63,5 @@ export const demoAccounts = [
   { email: "admin6@offertrust.test", name: "Alex Subramaniam", role: "ADMIN" },
   { email: "admin7@offertrust.test", name: "Sam Krishnamurthy", role: "ADMIN" },
 ] as const satisfies ReadonlyArray<{ email: string; name: string; role: Role }>;
+
+const demoEmails = new Set<string>(demoAccounts.map(({ email }) => email));

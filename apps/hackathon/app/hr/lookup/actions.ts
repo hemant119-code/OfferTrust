@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { activeOfferFilter, consentScopes, highestScope, scopeForOffer } from "@/lib/consent";
 import { isPrismaError, WRITE_CONFLICT } from "@/lib/prisma-errors";
-import { serializableTransaction } from "@/lib/transactions";
+import { serializableTransaction, trySerializable } from "@/lib/transactions";
 import { allowRequest } from "@/lib/rate-limit";
 import { verifiedRecruiter } from "@/lib/recruiter-access";
 import { minute } from "@/lib/time";
@@ -42,7 +42,7 @@ export async function lookupCandidate(_state: LookupResult, form: FormData): Pro
   }
   const companyId = user.companyId;
   const now = new Date();
-  return serializableTransaction(async (transaction) => {
+  const result = await trySerializable(async (transaction) => {
     if (!(await verifiedRecruiter(transaction, user)))
       return { error: "Candidate lookup requires a verified recruiter account." };
     const candidate = await transaction.candidateProfile.findFirst({
@@ -118,6 +118,7 @@ export async function lookupCandidate(_state: LookupResult, form: FormData): Pro
       }),
     };
   });
+  return result ?? { error: "The lookup collided with another change. Try again." };
 }
 
 type RequestState = { error?: string; created?: boolean };

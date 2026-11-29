@@ -4,7 +4,12 @@ import { Workspace } from "@/components/workspace";
 import { requireUser } from "@/lib/access";
 import { offerCodePattern } from "@/lib/crypto";
 import { db } from "@/lib/db";
-import { candidateTransitions, effectiveVerification, statusLabels } from "@/lib/offer-status";
+import {
+  candidateTransitions,
+  effectiveVerification,
+  employerTrusted,
+  statusLabels,
+} from "@/lib/offer-status";
 import { changeCandidateStatus } from "./actions";
 
 const eventLabels: Record<string, string> = {
@@ -34,10 +39,11 @@ export default async function OfferTimeline({
       verificationStatus: true,
       expiresAt: true,
       statusReason: true,
-      company: { select: { brandName: true } },
+      company: { select: { brandName: true, status: true } },
     },
   });
   if (!offer) notFound();
+  const trusted = employerTrusted(offer);
   const transitions = candidateTransitions(offer);
   const [events, accepted] = await Promise.all([
     db.auditEvent.findMany({
@@ -59,8 +65,17 @@ export default async function OfferTimeline({
       <section className="card stack">
         <h2>{offer.company.brandName}</h2>
         <p>
-          {code} · {statusLabels[effectiveVerification(offer)]} · {statusLabels[offer.offerStatus]}
+          {code} ·{" "}
+          {trusted || effectiveVerification(offer) !== "VERIFIED"
+            ? statusLabels[effectiveVerification(offer)]
+            : "Employer no longer verified"}{" "}
+          · {statusLabels[offer.offerStatus]}
         </p>
+        {offer.company.status === "BLACKLISTED" && (
+          <p className="error">
+            This company has been blacklisted. You can decline or withdraw, but not accept or join.
+          </p>
+        )}
         {offer.statusReason && <p>Withdrawal reason: {offer.statusReason}</p>}
         {status.error && (
           <p role="alert" className="error">

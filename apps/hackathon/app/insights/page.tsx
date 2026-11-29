@@ -5,12 +5,11 @@ import { db } from "@/lib/db";
 import {
   compensationBuckets,
   formatDuration,
-  median,
   minContributors,
   minSealedForRate,
   rescissionRate,
-  type Contribution,
 } from "@/lib/insights";
+import { loadContributions } from "@/lib/contributions";
 import { subjectLabels } from "@/lib/investigation-rules";
 
 export const metadata = { title: "Platform insights" };
@@ -61,10 +60,14 @@ export default async function Insights() {
     db.offer.groupBy({ by: ["verificationStatus"], _count: { _all: true } }),
     db.verificationRequest.groupBy({ by: ["status"], _count: { _all: true } }),
     db.blacklistEntry.groupBy({ by: ["subjectType"], where: { status: "ACTIVE" }, _count: { _all: true } }),
-    db.investigation.findMany({
-      where: { decidedAt: { not: null } },
-      select: { createdAt: true, decidedAt: true },
-    }),
+    // Median decision time computed in PostgreSQL, so the page does not load every decided case.
+    db.$queryRaw<{ median: number | null; count: bigint }[]>`
+      SELECT percentile_cont(0.5) WITHIN GROUP (
+               ORDER BY EXTRACT(EPOCH FROM ("decidedAt" - "createdAt")) * 1000
+             ) AS median,
+             count(*) AS count
+      FROM "Investigation"
+      WHERE "decidedAt" IS NOT NULL`,
     db.appeal.groupBy({ by: ["status"], _count: { _all: true } }),
     db.offer.groupBy({ by: ["companyId"], where: sealedWhere, _count: { _all: true } }),
     db.offer.groupBy({
@@ -73,34 +76,10 @@ export default async function Insights() {
       _count: { _all: true },
     }),
     // Only verified offers from verified employers whose candidates opted in to aggregate insights.
-    db.offer.findMany({
-      where: {
-        verificationStatus: "VERIFIED",
-        candidateId: { not: null },
-        company: { status: "VERIFIED" },
-        candidate: { candidate: { contributeToInsights: true } },
-      },
-      select: {
-        candidateId: true,
-        role: true,
-        location: true,
-        ctc: true,
-        createdAt: true,
-        company: { select: { brandName: true } },
-      },
-    }),
+    loadContributions(),
   ]);
 
-  const rows: Contribution[] = contributions.map(
-    ({ candidateId, company, role, location, ctc, createdAt }) => ({
-      candidateId: candidateId!,
-      company: company.brandName,
-      role: role.trim(),
-      location: location.trim(),
-      ctc,
-      createdAt,
-    }),
-  );
+  const rows = contributions;
   const byCompany = compensationBuckets(rows, "company");
   const byRole = compensationBuckets(rows, "role");
   const byLocation = compensationBuckets(rows, "location");
@@ -124,9 +103,8 @@ export default async function Insights() {
     })
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 
-  const moderation = median(
-    decided.map(({ createdAt, decidedAt }) => decidedAt!.getTime() - createdAt.getTime()),
-  );
+  const moderation = decided[0]?.median ?? NaN;
+  const decidedCount = Number(decided[0]?.count ?? 0);
   const appealCount = (status: string) =>
     appeals.find((appeal) => appeal.status === status)?._count._all ?? 0;
   const decidedAppeals = appealCount("UPHELD") + appealCount("OVERTURNED");
@@ -152,7 +130,7 @@ export default async function Insights() {
         <Stat
           value={formatDuration(moderation)}
           label="Median time to a case decision"
-          note={`${decided.length} decided case${decided.length === 1 ? "" : "s"}`}
+          note={`${decidedCount} decided case${decidedCount === 1 ? "" : "s"}`}
         />
         <Stat
           value={`${appealCount("OVERTURNED")}/${decidedAppeals}`}

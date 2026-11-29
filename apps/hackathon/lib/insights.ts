@@ -113,6 +113,26 @@ export function compensationBuckets(rows: Contribution[], dimension: Dimension) 
   };
 }
 
+/**
+ * The median that the public insights page publishes for one label (for example a role), or undefined when
+ * that bucket is suppressed. Public letter checks compare against this figure, never against raw salaries,
+ * so a single person's pay (or anyone who has not opted in) cannot change a public result.
+ * Labels compare case-insensitively after trimming.
+ */
+export function publishedMedian(rows: Contribution[], dimension: Dimension, label: string) {
+  const wanted = label.trim().toLowerCase();
+  if (!wanted) return undefined;
+  const matching = rows.filter((row) => row[dimension].trim().toLowerCase() === wanted);
+  if (!matching.length) return undefined;
+  // Variant spellings ("Data analyst", "data Analyst ") are merged under the first one.
+  const canonical = matching[0][dimension].trim();
+  const { buckets } = compensationBuckets(
+    matching.map((row) => ({ ...row, [dimension]: canonical })),
+    dimension,
+  );
+  return buckets.find((bucket) => bucket.label === canonical)?.median;
+}
+
 export function formatLakh(value: number) {
   return `₹${(value / 100_000).toFixed(1)}L`;
 }

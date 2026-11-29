@@ -4,12 +4,14 @@ import { RiskSummary } from "@/components/risk-summary";
 import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { fraudSignals, summarizeRisk } from "@/lib/fraud-rules";
+import { pageCount, pageNumber, pageWindow } from "@/lib/pagination";
+import { Pager } from "@/components/pager";
 import { reviewLetter } from "./actions";
 
 export default async function ReviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; reviewed?: string }>;
+  searchParams: Promise<{ error?: string; reviewed?: string; page?: string }>;
 }) {
   const user = await requireUser("HR");
   const params = await searchParams;
@@ -19,11 +21,15 @@ export default async function ReviewPage({
         select: { id: true },
       })
     : null;
+  const page = pageNumber(params.page);
+  const where = { offer: { companyId: company?.id ?? "" } };
+  const total = company ? await db.verificationRequest.count({ where }) : 0;
+  // OPEN sorts first (enum order), oldest open request first, offerId as a unique tiebreak for stable pages.
   const requests = company
     ? await db.verificationRequest.findMany({
-        where: { offer: { companyId: company.id } },
-        orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-        take: 40,
+        where,
+        orderBy: [{ status: "asc" }, { createdAt: "asc" }, { offerId: "asc" }],
+        ...pageWindow(page),
         select: {
           offerId: true,
           status: true,
@@ -93,6 +99,12 @@ export default async function ReviewPage({
           </article>
         );
       })}
+      <Pager
+        label="Review request pages"
+        page={page}
+        pages={pageCount(total)}
+        href={(next) => `/hr/review?page=${next}`}
+      />
     </Workspace>
   );
 }

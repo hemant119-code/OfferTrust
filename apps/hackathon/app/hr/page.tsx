@@ -50,7 +50,11 @@ export default async function Recruiter({
           <h2>Issue a signed offer</h2>
           {params.error && (
             <p role="alert" className="error">
-              The offer couldn’t be issued. Check the dates and compensation, then try again.
+              {params.error === "config"
+                ? "Offers can’t be issued until the site address (APP_URL) is configured."
+                : params.error === "text"
+                  ? "A name, role or location uses characters the PDF font can’t print. Use Latin or Devanagari script."
+                  : "The offer couldn’t be issued. Check the dates and compensation, then try again."}
             </p>
           )}
           {params.issued && offers.some((offer) => offer.offerCode === params.issued) && (

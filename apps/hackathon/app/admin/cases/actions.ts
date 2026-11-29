@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { appendAudit } from "@/lib/audit-ledger";
 import { db } from "@/lib/db";
-import { setBlacklistEffect } from "@/lib/investigations";
+import { syncBlacklistEffect } from "@/lib/investigations";
 import {
   caseActions,
   publicLabel,
@@ -21,6 +21,8 @@ const actions = ["start", "requestResponse", "skipResponse", "closeWindow", "dis
 type CaseAction = (typeof actions)[number];
 const needsReason = new Set<CaseAction>(["skipResponse", "dismiss", "approve"]);
 const reason = z.string().trim().min(10).max(1000);
+/** Text shown on the public blacklist. Short, so reviewers write a summary rather than paste evidence. */
+const publicSummary = z.string().trim().min(10).max(280);
 
 /**
  * Admin only. Moves an investigation through its workflow if caseActions allows the step for this admin.
@@ -33,6 +35,9 @@ export async function updateCase(id: string, action: CaseAction, form: FormData)
   const path = `/admin/cases/${parsed.success ? parsed.data.id : ""}`;
   if (!parsed.success || (needsReason.has(action) && !note.success)) redirect(`${path}?error=reason`);
   const text = note.success ? note.data : "";
+  // Only the final approval publishes, and it must carry a summary written for the public list.
+  // The internal approval reasons are never copied there.
+  const summary = publicSummary.safeParse(form.get("publicSummary") ?? "");
 
   const done = await serializable(async (transaction) => {
     const current = await transaction.investigation.findUnique({
@@ -93,14 +98,16 @@ export async function updateCase(id: string, action: CaseAction, form: FormData)
         await audit("CASE_DISMISSED", { reason: text });
         return true;
       case "approve": {
+        const approvals = [...current.approvals, { adminId: admin.id, reason: text }];
+        const publishing = approvals.length >= requiredApprovals;
+        if (publishing && !summary.success) return "summary";
         await transaction.blacklistApproval.create({
           data: { investigationId: id, adminId: admin.id, reason: text },
         });
         await audit("BLACKLIST_APPROVED", { reason: text });
-        const approvals = [...current.approvals, { adminId: admin.id, reason: text }];
         // Below the threshold, only bump updatedAt so a racing approval fails the optimistic lock.
-        if (approvals.length < requiredApprovals) return move({ updatedAt: now });
-        const publicReason = approvals[0].reason;
+        if (!publishing || !summary.success) return move({ updatedAt: now });
+        const publicReason = summary.data;
         if (!(await move({ status: "BLACKLISTED", decisionReason: publicReason, decidedAt: now })))
           return false;
         await transaction.blacklistEntry.create({
@@ -114,12 +121,13 @@ export async function updateCase(id: string, action: CaseAction, form: FormData)
             reviewAt: new Date(now.getTime() + reviewAfterDays * day),
           },
         });
-        await setBlacklistEffect(transaction, current, true);
+        await syncBlacklistEffect(transaction, current);
         await audit("BLACKLISTED", { approvals: String(approvals.length) });
         return true;
       }
     }
   });
+  if (done === "summary") redirect(`${path}?error=summary`);
   redirect(done ? `${path}?updated=1` : `${path}?error=state`);
 }
 
@@ -168,7 +176,8 @@ export async function decideAppeal(appealId: string, decision: "UPHELD" | "OVERT
         where: { id: current.entryId },
         data: { status: "REVOKED_ON_APPEAL" },
       });
-      await setBlacklistEffect(transaction, current.entry, false);
+      // Lifts the restriction only if no other active entry for the same subject remains.
+      await syncBlacklistEffect(transaction, current.entry);
     }
     await appendAudit(transaction, {
       actorId: admin.id,

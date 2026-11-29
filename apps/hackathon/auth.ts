@@ -4,8 +4,8 @@ import { compare } from "bcryptjs";
 import { z } from "zod";
 import authConfig from "@/auth.config";
 import { db } from "@/lib/db";
-import { allowRequest } from "@/lib/rate-limit";
-import { demoAccounts } from "@/lib/demo-accounts";
+import { allowSharedRequest } from "@/lib/rate-limit";
+import { demoAccessRefused, demoAccounts } from "@/lib/demo-accounts";
 
 import { minute } from "@/lib/time";
 
@@ -31,7 +31,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       credentials: { email: {}, password: {} },
       /**
        * Email and password sign-in, rate limited per IP (60/min) and per account (10/min).
-       * Seeded demo accounts are refused unless DEMO_MODE is "true".
+       * Seeded demo accounts (listed or flagged isDemo) are refused unless DEMO_MODE is "true".
        */
       async authorize(credentials, request) {
         const parsed = input.safeParse(credentials);
@@ -42,20 +42,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           request.headers.get("x-vercel-forwarded-for") ??
           request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           "local";
+        // Shared across server instances, so parallel instances cannot multiply the guessing budget.
         if (
-          !allowRequest(`login:ip:${address}`, 60, minute) ||
-          !allowRequest(`login:account:${email}`, 10, minute)
+          !(await allowSharedRequest(`login:ip:${address}`, 60, minute)) ||
+          !(await allowSharedRequest(`login:account:${email}`, 10, minute))
         )
           return null;
-        if (seededEmails.has(email) && process.env.DEMO_MODE !== "true") return null;
+        const demoMode = process.env.DEMO_MODE === "true";
+        if (seededEmails.has(email) && !demoMode) return null;
 
         const user = await db.user.findUnique({
           where: { email },
-          select: { id: true, name: true, email: true, role: true, passwordHash: true },
+          select: { id: true, name: true, email: true, role: true, passwordHash: true, isDemo: true },
         });
         const valid = await compare(password, user?.passwordHash ?? dummyHash);
         // Blacklisted recruiters can still sign in, but requireUser confines them to /cases to reply or appeal.
         if (!valid || !user) return null;
+        // The isDemo flag covers every seeded account, including generated cohorts missing from the list above.
+        if (demoAccessRefused(user, demoMode)) return null;
         return { id: user.id, name: user.name, email: user.email, role: user.role };
       },
     }),
