@@ -1,6 +1,6 @@
 # Hackathon decisions
 
-- Build the single Next.js submission in `apps/hackathon`. The earlier API and worker serve a separate implementation and now live in `legacy/`.
+- Build the single Next.js submission in `apps/hackathon`.
 - Use PostgreSQL for both local and deployed Prisma schemas. Store the small demo PDFs as AES-256-GCM ciphertext in PostgreSQL to keep issuance, metadata and document persistence atomic. Evaluate object storage when implementing large uploads.
 - Include the generated PDF's SHA-256 digest in the Ed25519-signed payload. Public verification discloses the company, role, issuer and status. Compensation stays behind authenticated authorization.
 - Bind recruiter invitations to a company and email. A company admin sends the single-use invitation link. The database stores only the token hash.
