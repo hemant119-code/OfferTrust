@@ -1,4 +1,5 @@
 FROM node:24-bookworm-slim AS build
+ENV OFFERTRUST_API_ORIGIN=http://api:8000
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
