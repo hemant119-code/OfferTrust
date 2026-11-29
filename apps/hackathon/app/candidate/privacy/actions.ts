@@ -7,6 +7,10 @@ import { requireUser } from "@/lib/access";
 import { appendAudit } from "@/lib/audit-ledger";
 import { activeOfferFilter, consentScopes, visibilityOptions } from "@/lib/consent";
 import { db } from "@/lib/db";
+import { isPrismaError, RECORD_NOT_FOUND, WRITE_CONFLICT } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
+
+import { day } from "@/lib/time";
 
 const path = "/candidate/privacy";
 const grantOptions = z.object({
@@ -55,7 +59,7 @@ async function grantAccess(
     data: { revokedAt: now },
   });
   const grant = await transaction.consentGrant.create({
-    data: { ...data, expiresAt: new Date(now.getTime() + days * 86_400_000) },
+    data: { ...data, expiresAt: new Date(now.getTime() + days * day) },
     select: { id: true },
   });
   await appendAudit(transaction, {
@@ -105,30 +109,26 @@ export async function decideAccessRequest(id: string, decision: "APPROVED" | "DE
   const options = grantOptions.safeParse({ days: form.get("days"), offerIds: form.getAll("offerIds") });
   if (!input.success || (decision === "APPROVED" && !options.success)) redirect(`${path}?error=1`);
   try {
-    const updated = await db.$transaction(
-      async (transaction) => {
-        const request = await transaction.accessRequest.findFirst({
-          where: { id, candidateId: user.id, status: "PENDING" },
-          select: { scope: true, purpose: true, companyId: true },
-        });
-        if (!request) return false;
-        if (decision === "APPROVED") {
-          if (!options.success || request.scope === "HIDDEN") return false;
-          if (!(await grantAccess(transaction, { candidateId: user.id, ...request, ...options.data })))
-            return false;
-        }
-        await transaction.accessRequest.update({
-          where: { id, candidateId: user.id, status: "PENDING" },
-          data: { status: decision, decidedAt: new Date() },
-        });
-        return true;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+    const updated = await serializableTransaction(async (transaction) => {
+      const request = await transaction.accessRequest.findFirst({
+        where: { id, candidateId: user.id, status: "PENDING" },
+        select: { scope: true, purpose: true, companyId: true },
+      });
+      if (!request) return false;
+      if (decision === "APPROVED") {
+        if (!options.success || request.scope === "HIDDEN") return false;
+        if (!(await grantAccess(transaction, { candidateId: user.id, ...request, ...options.data })))
+          return false;
+      }
+      await transaction.accessRequest.update({
+        where: { id, candidateId: user.id, status: "PENDING" },
+        data: { status: decision, decidedAt: new Date() },
+      });
+      return true;
+    });
     if (!updated) redirect(`${path}?error=1`);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2025", "P2034"].includes(error.code))
-      redirect(`${path}?error=1`);
+    if (isPrismaError(error, RECORD_NOT_FOUND, WRITE_CONFLICT)) redirect(`${path}?error=1`);
     throw error;
   }
   redirect(`${path}?saved=1`);
@@ -146,14 +146,12 @@ export async function createConsentGrant(form: FormData) {
     .safeParse({ ...Object.fromEntries(form), offerIds: form.getAll("offerIds") });
   if (!parsed.success) redirect(`${path}?error=1`);
   try {
-    const granted = await db.$transaction(
-      (transaction) => grantAccess(transaction, { candidateId: user.id, ...parsed.data }),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    const granted = await serializableTransaction((transaction) =>
+      grantAccess(transaction, { candidateId: user.id, ...parsed.data }),
     );
     if (!granted) redirect(`${path}?error=1`);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")
-      redirect(`${path}?error=1`);
+    if (isPrismaError(error, WRITE_CONFLICT)) redirect(`${path}?error=1`);
     throw error;
   }
   redirect(`${path}?saved=1`);
@@ -163,7 +161,7 @@ export async function createConsentGrant(form: FormData) {
 export async function revokeConsentGrant(id: string) {
   const user = await requireUser("CANDIDATE");
   if (!z.cuid().safeParse(id).success) redirect(`${path}?error=1`);
-  const revoked = await db.$transaction(async (transaction) => {
+  const revoked = await serializableTransaction(async (transaction) => {
     const changed = await transaction.consentGrant.updateMany({
       where: { id, candidateId: user.id, revokedAt: null },
       data: { revokedAt: new Date() },

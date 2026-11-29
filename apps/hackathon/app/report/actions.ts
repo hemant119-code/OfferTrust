@@ -1,14 +1,16 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { offerCodePattern } from "@/lib/crypto";
 import { db } from "@/lib/db";
+import { isPrismaError, WRITE_CONFLICT } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
 import { fileReport } from "@/lib/investigations";
 import { externalSubjects, isSubject, normalizeIdentifier } from "@/lib/investigation-rules";
 import { allowRequest } from "@/lib/rate-limit";
+import { minute } from "@/lib/time";
 
 export type ReportState = { error?: string; filed?: { grouped: boolean; signedIn: boolean } };
 
@@ -44,7 +46,7 @@ export async function submitReport(_previous: ReportState, form: FormData): Prom
       })
     : null;
   const source = (await headers()).get("x-vercel-forwarded-for") ?? "local";
-  if (!allowRequest(`report:${reporter?.id ?? source}`, 6, 10 * 60_000))
+  if (!allowRequest(`report:${reporter?.id ?? source}`, 6, 10 * minute))
     return { error: "Too many reports. Try again later." };
   if (!reporter && !z.email().safeParse(data.reporterEmail).success) {
     return { error: "Enter an email address so the investigating team can reach you." };
@@ -113,23 +115,21 @@ export async function submitReport(_previous: ReportState, form: FormData): Prom
   }
 
   try {
-    const result = await db.$transaction(
-      (transaction) =>
-        fileReport(transaction, {
-          subjectType: data.subjectType,
-          ...subject,
-          category: data.category,
-          description: data.description,
-          reporterId: reporter?.id ?? null,
-          reporterEmail: reporter ? null : data.reporterEmail,
-          offerId: offer?.id ?? null,
-          evidenceSha256: offer?.documentSha256 ?? null,
-        }),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    const result = await serializableTransaction((transaction) =>
+      fileReport(transaction, {
+        subjectType: data.subjectType,
+        ...subject,
+        category: data.category,
+        description: data.description,
+        reporterId: reporter?.id ?? null,
+        reporterEmail: reporter ? null : data.reporterEmail,
+        offerId: offer?.id ?? null,
+        evidenceSha256: offer?.documentSha256 ?? null,
+      }),
     );
     return { filed: { grouped: result.grouped, signedIn: Boolean(reporter) } };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+    if (isPrismaError(error, WRITE_CONFLICT)) {
       return { error: "The report could not be saved. Try again." };
     }
     throw error;

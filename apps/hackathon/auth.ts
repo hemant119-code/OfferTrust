@@ -7,6 +7,8 @@ import { db } from "@/lib/db";
 import { allowRequest } from "@/lib/rate-limit";
 import { demoAccounts } from "@/lib/demo-accounts";
 
+import { minute } from "@/lib/time";
+
 const input = z.object({
   email: z
     .email()
@@ -41,8 +43,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           "local";
         if (
-          !allowRequest(`login:ip:${address}`, 60, 60_000) ||
-          !allowRequest(`login:account:${email}`, 10, 60_000)
+          !allowRequest(`login:ip:${address}`, 60, minute) ||
+          !allowRequest(`login:account:${email}`, 10, minute)
         )
           return null;
         if (seededEmails.has(email) && process.env.DEMO_MODE !== "true") return null;

@@ -1,10 +1,10 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
-import { db } from "@/lib/db";
+import { isPrismaError, WRITE_CONFLICT } from "@/lib/prisma-errors";
+import { serializableTransaction } from "@/lib/transactions";
 import { appendAudit } from "@/lib/audit-ledger";
 import { fileReport } from "@/lib/investigations";
 
@@ -26,88 +26,84 @@ export async function reviewLetter(offerId: string, decision: "CONFIRMED" | "DEN
   }
   const companyId = recruiter.companyId;
   try {
-    const reviewed = await db.$transaction(
-      async (transaction) => {
-        const issuer = await transaction.user.findFirst({
-          where: {
-            id: recruiter.id,
-            role: "HR",
-            isBlacklisted: false,
+    const reviewed = await serializableTransaction(async (transaction) => {
+      const issuer = await transaction.user.findFirst({
+        where: {
+          id: recruiter.id,
+          role: "HR",
+          isBlacklisted: false,
+          companyId,
+          company: { status: "VERIFIED", officialDomains: { has: recruiter.email.split("@")[1] } },
+        },
+        select: { id: true },
+      });
+      if (!issuer) return false;
+      const changed = await transaction.verificationRequest.updateMany({
+        where: {
+          offerId,
+          status: "OPEN",
+          offer: {
             companyId,
-            company: { status: "VERIFIED", officialDomains: { has: recruiter.email.split("@")[1] } },
+            source: "UPLOADED_BY_CANDIDATE",
+            verificationStatus: "PENDING_VERIFICATION",
           },
-          select: { id: true },
-        });
-        if (!issuer) return false;
-        const changed = await transaction.verificationRequest.updateMany({
-          where: {
-            offerId,
-            status: "OPEN",
-            offer: {
-              companyId,
-              source: "UPLOADED_BY_CANDIDATE",
-              verificationStatus: "PENDING_VERIFICATION",
-            },
-          },
-          data: {
-            status: decision,
-            decidedById: issuer.id,
-            decisionNote: parsed.data.note,
-            decidedAt: new Date(),
-          },
-        });
-        if (!changed.count) return false;
-        await transaction.offer.update({
-          where: { id: offerId, companyId },
-          data: {
-            verificationStatus: decision === "CONFIRMED" ? "VERIFIED" : "REJECTED",
-            ...(decision === "DENIED"
-              ? {
-                  fraudCase: {
-                    upsert: {
-                      create: { reason: "The named company denied issuing the uploaded letter" },
-                      update: { reason: "The named company denied issuing the uploaded letter" },
-                    },
+        },
+        data: {
+          status: decision,
+          decidedById: issuer.id,
+          decisionNote: parsed.data.note,
+          decidedAt: new Date(),
+        },
+      });
+      if (!changed.count) return false;
+      await transaction.offer.update({
+        where: { id: offerId, companyId },
+        data: {
+          verificationStatus: decision === "CONFIRMED" ? "VERIFIED" : "REJECTED",
+          ...(decision === "DENIED"
+            ? {
+                fraudCase: {
+                  upsert: {
+                    create: { reason: "The named company denied issuing the uploaded letter" },
+                    update: { reason: "The named company denied issuing the uploaded letter" },
                   },
-                }
-              : {}),
-          },
+                },
+              }
+            : {}),
+        },
+      });
+      if (decision === "DENIED") {
+        const { documentSha256 } = await transaction.offer.findUniqueOrThrow({
+          where: { id: offerId },
+          select: { documentSha256: true },
         });
-        if (decision === "DENIED") {
-          const { documentSha256 } = await transaction.offer.findUniqueOrThrow({
-            where: { id: offerId },
-            select: { documentSha256: true },
+        if (documentSha256) {
+          // The employer's denial is itself evidence, so it opens (or joins) a fraud case on the document.
+          await fileReport(transaction, {
+            subjectType: "DOCUMENT",
+            subjectRef: documentSha256,
+            subjectLabel: documentSha256,
+            category: "FORGED_LETTER",
+            reporterId: issuer.id,
+            reporterEmail: null,
+            offerId,
+            evidenceSha256: documentSha256,
+            description: `The named employer denied issuing this letter. Recruiter note: ${parsed.data.note}`,
           });
-          if (documentSha256) {
-            // The employer's denial is itself evidence, so it opens (or joins) a fraud case on the document.
-            await fileReport(transaction, {
-              subjectType: "DOCUMENT",
-              subjectRef: documentSha256,
-              subjectLabel: documentSha256,
-              category: "FORGED_LETTER",
-              reporterId: issuer.id,
-              reporterEmail: null,
-              offerId,
-              evidenceSha256: documentSha256,
-              description: `The named employer denied issuing this letter. Recruiter note: ${parsed.data.note}`,
-            });
-          }
         }
-        await appendAudit(transaction, {
-          actorId: issuer.id,
-          entityType: "OFFER",
-          entityId: offerId,
-          action: decision === "CONFIRMED" ? "LETTER_CONFIRMED" : "LETTER_DENIED",
-          metadata: { verification: decision === "CONFIRMED" ? "VERIFIED" : "REJECTED" },
-        });
-        return true;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+      }
+      await appendAudit(transaction, {
+        actorId: issuer.id,
+        entityType: "OFFER",
+        entityId: offerId,
+        action: decision === "CONFIRMED" ? "LETTER_CONFIRMED" : "LETTER_DENIED",
+        metadata: { verification: decision === "CONFIRMED" ? "VERIFIED" : "REJECTED" },
+      });
+      return true;
+    });
     if (!reviewed) redirect("/hr/review?error=1");
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")
-      redirect("/hr/review?error=1");
+    if (isPrismaError(error, WRITE_CONFLICT)) redirect("/hr/review?error=1");
     throw error;
   }
   redirect("/hr/review?reviewed=1");

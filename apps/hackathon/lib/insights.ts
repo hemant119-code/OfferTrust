@@ -1,4 +1,5 @@
 /** Privacy rules for public compensation insights and transparency figures. Pure so they can be unit tested. */
+import { minute } from "./time";
 
 /** A bucket is published only with at least this many distinct contributors (k-anonymity). */
 export const minContributors = 5;
@@ -119,7 +120,7 @@ export function formatLakh(value: number) {
 export function formatDuration(ms: number) {
   if (!Number.isFinite(ms)) return "–";
   const hours = ms / 3_600_000;
-  if (hours < 1) return `${Math.max(1, Math.round(ms / 60_000))} min`;
+  if (hours < 1) return `${Math.max(1, Math.round(ms / minute))} min`;
   if (hours < 48) return `${hours.toFixed(1)} h`;
   return `${(hours / 24).toFixed(1)} days`;
 }

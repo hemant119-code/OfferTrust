@@ -14,22 +14,13 @@ import {
   responseWindowDays,
   reviewAfterDays,
 } from "@/lib/investigation-rules";
+import { day } from "@/lib/time";
+import { trySerializable as serializable } from "@/lib/transactions";
 
-const day = 86_400_000;
 const actions = ["start", "requestResponse", "skipResponse", "closeWindow", "dismiss", "approve"] as const;
 type CaseAction = (typeof actions)[number];
 const needsReason = new Set<CaseAction>(["skipResponse", "dismiss", "approve"]);
 const reason = z.string().trim().min(10).max(1000);
-
-/** Runs case work in a serializable transaction; a serialization conflict (P2034) returns null instead of throwing. */
-async function serializable<T>(work: (transaction: Prisma.TransactionClient) => Promise<T>) {
-  try {
-    return await db.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return null;
-    throw error;
-  }
-}
 
 /**
  * Admin only. Moves an investigation through its workflow if caseActions allows the step for this admin.
