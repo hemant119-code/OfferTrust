@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { decryptBytes, encryptBytes, makeCompanyKeys, signOffer, verifyOffer, type SignedFields } from "../lib/crypto";
+import {
+  decryptBytes,
+  encryptBytes,
+  makeCompanyKeys,
+  signOffer,
+  verifyOffer,
+  type SignedFields,
+} from "../lib/crypto";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -9,10 +16,22 @@ describe("offer cryptography", () => {
     const registrationId = "U12345MH2020PTC000001";
     const keys = makeCompanyKeys(registrationId);
     const offer: SignedFields = {
-      offerCode: "OT-2026-ACME23", companyId: "company", issuedById: "recruiter",
-      candidateEmail: "ravi@student.test", candidateName: "Ravi Shah", role: "Engineer",
-      location: "Pune", ctc: 100, fixed: 80, variable: 20, joiningBonus: 0, currency: "INR",
-      joiningDate: new Date(), expiresAt: new Date(), createdAt: new Date(), documentSha256: "original",
+      offerCode: "OT-2026-ACME23",
+      companyId: "company",
+      issuedById: "recruiter",
+      candidateEmail: "ravi@student.test",
+      candidateName: "Ravi Shah",
+      role: "Engineer",
+      location: "Pune",
+      ctc: 100,
+      fixed: 80,
+      variable: 20,
+      joiningBonus: 0,
+      currency: "INR",
+      joiningDate: new Date(),
+      expiresAt: new Date(),
+      createdAt: new Date(),
+      documentSha256: "original",
     };
     const signature = signOffer(offer, { ...keys, registrationId });
     expect(verifyOffer(offer, signature, keys.publicKey)).toBe(true);

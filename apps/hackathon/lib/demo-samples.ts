@@ -27,6 +27,7 @@ export const demoSamples = {
   ],
 };
 
+/** A fictional scam letter with a fee demand, 24-hour urgency and WhatsApp contact for the given sender. */
 function scamLines(company: string, contact: string) {
   return [
     company,
@@ -46,6 +47,10 @@ function scamLines(company: string, contact: string) {
   ];
 }
 
+/**
+ * Renders sample lines as a one-page PDF marked as fictional. Creation and modification dates are fixed
+ * and equal, so the samples do not trip the date part of the PDF edit check.
+ */
 export async function demoPdf(lines: string[]) {
   const pdf = await PDFDocument.create();
   const timestamp = new Date("2026-11-29T00:00:00.000Z");
@@ -55,10 +60,19 @@ export async function demoPdf(lines: string[]) {
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const heading = await pdf.embedFont(StandardFonts.HelveticaBold);
   page.drawText("OFFERTRUST DEMO - FICTIONAL TEST DOCUMENT", {
-    x: 44, y: 785, size: 11, font: heading, color: rgb(0.58, 0.15, 0.1),
+    x: 44,
+    y: 785,
+    size: 11,
+    font: heading,
+    color: rgb(0.58, 0.15, 0.1),
   });
-  lines.forEach((line, index) => page.drawText(line, {
-    x: 44, y: 742 - 22 * index, size: 11, font: index ? regular : heading,
-  }));
+  lines.forEach((line, index) =>
+    page.drawText(line, {
+      x: 44,
+      y: 742 - 22 * index,
+      size: 11,
+      font: index ? regular : heading,
+    }),
+  );
   return pdf.save();
 }

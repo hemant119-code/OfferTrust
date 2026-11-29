@@ -1,0 +1,7 @@
+.next
+.vercel
+node_modules
+public
+prisma/migrations
+package-lock.json
+next-env.d.ts

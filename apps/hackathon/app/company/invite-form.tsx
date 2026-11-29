@@ -9,13 +9,24 @@ export function InviteForm() {
     <section className="card stack">
       <h2>Invite a recruiter</h2>
       <form action={action} className="stack">
-        <label>Company email <input name="email" type="email" maxLength={254} required /></label>
-        <button className="button justify-self-start" disabled={pending}>{pending ? "Creating link…" : "Create invitation"}</button>
+        <label>
+          Company email <input name="email" type="email" maxLength={254} required />
+        </label>
+        <button className="button justify-self-start" disabled={pending}>
+          {pending ? "Creating link…" : "Create invitation"}
+        </button>
       </form>
-      {state.error && <p className="error" role="alert">{state.error}</p>}
-      {state.url && <label>Send this single-use link to the recruiter. It expires in 24 hours.
-        <input type="text" value={state.url} readOnly onFocus={(event) => event.currentTarget.select()} />
-      </label>}
+      {state.error && (
+        <p className="error" role="alert">
+          {state.error}
+        </p>
+      )}
+      {state.url && (
+        <label>
+          Send this single-use link to the recruiter. It expires in 24 hours.
+          <input type="text" value={state.url} readOnly onFocus={(event) => event.currentTarget.select()} />
+        </label>
+      )}
     </section>
   );
 }

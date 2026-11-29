@@ -8,4 +8,7 @@ async function generate() {
   }
 }
 
-generate().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
+generate().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

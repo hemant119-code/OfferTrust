@@ -7,7 +7,9 @@ describe("role boundaries", () => {
     for (const [role, path] of Object.entries(dashboards)) {
       for (const destination of Object.values(dashboards)) {
         expect(canAccessDashboard(role as keyof typeof dashboards, destination)).toBe(destination === path);
-        expect(canAccessDashboard(role as keyof typeof dashboards, destination + "/settings")).toBe(destination === path);
+        expect(canAccessDashboard(role as keyof typeof dashboards, destination + "/settings")).toBe(
+          destination === path,
+        );
       }
     }
     expect(canAccessDashboard("HR", "/hr-other")).toBe(false);
@@ -19,7 +21,9 @@ describe("role boundaries", () => {
     expect(canReadOfferDocument({ id: "ananya", companyId: null, role: "CANDIDATE" }, offer)).toBe(false);
     expect(canReadOfferDocument({ id: "recruiter", companyId: "acme", role: "HR" }, offer)).toBe(true);
     expect(canReadOfferDocument({ id: "recruiter", companyId: "globex", role: "HR" }, offer)).toBe(false);
-    expect(canReadOfferDocument({ id: "admin", companyId: "globex", role: "COMPANY_ADMIN" }, offer)).toBe(false);
+    expect(canReadOfferDocument({ id: "admin", companyId: "globex", role: "COMPANY_ADMIN" }, offer)).toBe(
+      false,
+    );
     expect(canReadOfferDocument({ id: "admin", companyId: null, role: "ADMIN" }, offer)).toBe(true);
   });
 });

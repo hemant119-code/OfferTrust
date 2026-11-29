@@ -2,10 +2,12 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import QRCode from "qrcode";
 import type { SignedFields } from "./crypto";
 
+/** Standard PDF fonts cannot encode many Unicode characters, so anything outside printable ASCII becomes "?" instead of failing the render. */
 function pdfText(value: string) {
   return value.replace(/[^\x20-\x7E]/g, "?");
 }
 
+/** Renders the one-page offer letter with a QR code linking to its public /verify page. */
 export async function createOfferPdf(
   offer: SignedFields,
   company: { brandName: string; neverChargesFees: boolean },
@@ -20,7 +22,14 @@ export async function createOfferPdf(
   const green = rgb(0.09, 0.31, 0.24);
   const ink = rgb(0.12, 0.18, 0.15);
   const draw = (line: string, y: number, size = 12, heading = false) =>
-    page.drawText(pdfText(line), { x: 52, y, size, font: heading ? bold : regular, color: heading ? green : ink, maxWidth: 490 });
+    page.drawText(pdfText(line), {
+      x: 52,
+      y,
+      size,
+      font: heading ? bold : regular,
+      color: heading ? green : ink,
+      maxWidth: 490,
+    });
 
   const money = new Intl.NumberFormat("en-IN");
   page.drawRectangle({ x: 0, y: 830, width: 595, height: 12, color: green });

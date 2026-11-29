@@ -4,12 +4,21 @@ export const compensationFields = ["ctc", "fixed", "variable"] as const;
 type CompensationField = (typeof compensationFields)[number];
 type Compensation = Record<CompensationField, number | null>;
 
-const labels = /\b(?<ctc>ctc|cost to company|total compensation|(?:total|annual) (?:pay )?package)\b|\b(?<fixed>fixed(?: pay| salary| compensation| component)?|base (?:pay|salary|compensation)|guaranteed(?: base)? pay)\b|\b(?<variable>variable(?: pay| salary| compensation| component)?|performance bonus|incentive pay)\b/gi;
-const privateLine = /[＠@]|https?:|\b(?:candidate|address|postal|aadhar|aadhaar|passport|pan|bank|account|ifsc|upi|phone|mobile|contact|registration|deposit|fee)\b/i;
-const amounts = /(?:₹|\bINR\b|\bRs\.?)\s*(\d{1,9}(?:,\d{2,3})*(?:\.\d{1,2})?)(?![\d.,])\s*(LPA\b|lakhs?\b|lacs?\b|crores?\b)?|\b(\d{1,9}(?:,\d{2,3})*(?:\.\d{1,2})?)\s*(LPA|lakhs?|lacs?|crores?)\b/gi;
+// Compensation labels, captured into the named groups ctc, fixed or variable.
+const labels =
+  /\b(?<ctc>ctc|cost to company|total compensation|(?:total|annual) (?:pay )?package)\b|\b(?<fixed>fixed(?: pay| salary| compensation| component)?|base (?:pay|salary|compensation)|guaranteed(?: base)? pay)\b|\b(?<variable>variable(?: pay| salary| compensation| component)?|performance bonus|incentive pay)\b/gi;
+// Lines that may hold contact, identity, bank or payment details; these are skipped entirely.
+const privateLine =
+  /[＠@]|https?:|\b(?:candidate|address|postal|aadhar|aadhaar|passport|pan|bank|account|ifsc|upi|phone|mobile|contact|registration|deposit|fee)\b/i;
+// INR amounts with a ₹, INR or Rs prefix, or a bare number followed by LPA, lakh or crore.
+const amounts =
+  /(?:₹|\bINR\b|\bRs\.?)\s*(\d{1,9}(?:,\d{2,3})*(?:\.\d{1,2})?)(?![\d.,])\s*(LPA\b|lakhs?\b|lacs?\b|crores?\b)?|\b(\d{1,9}(?:,\d{2,3})*(?:\.\d{1,2})?)\s*(LPA|lakhs?|lacs?|crores?)\b/gi;
 const monthly = /\b(?:monthly|per month|a month|each month)\b|\/\s*month\b/i;
 
-/** A fixed-shape payload keeps all names, identifiers, and free-form document text local. */
+/**
+ * A fixed-shape payload keeps all names, identifiers, and free-form document text local.
+ * Only signal codes and severities, up to 12 labelled INR amounts, and numbered employer options are sent.
+ */
 export function buildAiEvidence(input: {
   signals: Signal[];
   privatePreview?: { text: string; employerOptionCount: number };
@@ -40,22 +49,33 @@ export function buildAiEvidence(input: {
     signals: input.signals.map(({ code, severity }) => ({ code, severity })),
     compensation,
     employerOptions: Array.from({ length: input.privatePreview?.employerOptionCount ?? 0 }, (_, index) => ({
-      option: index + 1, evidence: "OFFICIAL_RECRUITER_DOMAIN",
+      option: index + 1,
+      evidence: "OFFICIAL_RECRUITER_DOMAIN",
     })),
   };
 }
 
 export type AiEvidence = ReturnType<typeof buildAiEvidence>;
 
+/**
+ * Accepts an AI-suggested amount only for a field the local parser left empty, and only when it equals an
+ * amount found in the evidence (monthly figures times 12). The model can pick a figure but never invent one.
+ */
 export function groundCompensation(
-  existing: Compensation, suggested: Compensation, evidence: AiEvidence["compensation"],
+  existing: Compensation,
+  suggested: Compensation,
+  evidence: AiEvidence["compensation"],
 ) {
   const fields = { ...existing };
   const changed: CompensationField[] = [];
   for (const field of compensationFields) {
     const value = suggested[field];
     if (fields[field] !== null || value === null) continue;
-    if (evidence.some((hint) => hint.field === field && hint.amountInr * (hint.period === "monthly" ? 12 : 1) === value)) {
+    if (
+      evidence.some(
+        (hint) => hint.field === field && hint.amountInr * (hint.period === "monthly" ? 12 : 1) === value,
+      )
+    ) {
       fields[field] = value;
       changed.push(field);
     }

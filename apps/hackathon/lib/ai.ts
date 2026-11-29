@@ -5,6 +5,7 @@ import type { AiEvidence } from "./ai-evidence";
 import type { Signal } from "./fraud-rules";
 
 const money = z.number().int().positive().max(500_000_000).nullable();
+/** Strict schema for the model reply; any extra or malformed field discards the whole review. */
 const output = z.strictObject({
   riskLevel: z.enum(["LOW", "MEDIUM", "HIGH"]),
   summary: z.string().trim().min(12).max(340),
@@ -44,18 +45,25 @@ const instructions = [
   "Suggest an employer option only when exactly one registry option is provided. Otherwise return null.",
 ].join(" ");
 
+/** Returns the API key only when the configured provider is Anthropic (the default). */
 function anthropicKey() {
-  if ((process.env.LLM_PROVIDER?.trim() || "anthropic") === "anthropic") return process.env.LLM_API_KEY?.trim();
+  if ((process.env.LLM_PROVIDER?.trim() || "anthropic") === "anthropic")
+    return process.env.LLM_API_KEY?.trim();
 }
 
 export function aiIsConfigured() {
   return Boolean(anthropicKey());
 }
 
+/**
+ * Asks the model for a plain-language explanation of the local evidence. Returns null, leaving the
+ * rules-only result, on timeout, invalid output, or a reply that cites unsupplied signals or leaks details.
+ */
 export async function reviewWithAi(evidence: AiEvidence) {
   const apiKey = anthropicKey();
   if (!apiKey) return null;
-  if (!evidence.signals.length && !evidence.compensation.length && !evidence.employerOptions.length) return null;
+  if (!evidence.signals.length && !evidence.compensation.length && !evidence.employerOptions.length)
+    return null;
   try {
     // One attempt within the 15-second budget; any failure falls back to the local rules.
     const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 15_000 });
@@ -74,9 +82,16 @@ export async function reviewWithAi(evidence: AiEvidence) {
     const parsed = output.safeParse(JSON.parse(content));
     if (!parsed.success) return null;
     const review = parsed.data;
-    if (/[\p{N}@＠₹]|https?:|\b(?:is|looks) (?:safe|genuine|verified|authentic|fake)\b/iu.test(review.summary)) return null;
+    // Rejects summaries with digits, @, ₹ or links, or a verdict such as "looks safe" or "is fake".
+    if (
+      /[\p{N}@＠₹]|https?:|\b(?:is|looks) (?:safe|genuine|verified|authentic|fake)\b/iu.test(review.summary)
+    )
+      return null;
     const supported = new Set(evidence.signals.map(({ code }) => code));
-    if (review.reasons.some((code) => !supported.has(code)) || (review.riskLevel !== "LOW" && !review.reasons.length)) {
+    if (
+      review.reasons.some((code) => !supported.has(code)) ||
+      (review.riskLevel !== "LOW" && !review.reasons.length)
+    ) {
       return null;
     }
     return review;
@@ -85,6 +100,10 @@ export async function reviewWithAi(evidence: AiEvidence) {
   }
 }
 
+/**
+ * Turns the AI risk level into a signal worth at most 20 points and never CRITICAL, so the AI can add
+ * weight but cannot make a letter high risk on its own (that needs 60 points or a CRITICAL rule).
+ */
 export function aiRiskSignal(review: NonNullable<Awaited<ReturnType<typeof reviewWithAi>>>): Signal {
   const points = { LOW: 0, MEDIUM: 8, HIGH: 20 }[review.riskLevel];
   return { code: "AI_ASSESSMENT", severity: points ? "MEDIUM" : "LOW", points, message: review.summary };

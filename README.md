@@ -138,18 +138,10 @@ Recruiter lookup includes verified active offers from verified employers. Each r
 
 In the Vercel project, set the production `DATABASE_URL`, `AUTH_SECRET`, `DOCUMENT_ENCRYPTION_KEY`, and `APP_URL`. Set `DEMO_MODE=true` for the dedicated fictional demo database. Apply `npx prisma migrate deploy` and `npm run seed` with the same database URL, encryption key and app URL. Deploy from `apps/hackathon` with `vercel deploy --prod`. Verify `/api/health`, seeded sign-in and `/verify/OT-2026-ACME23` after deployment. [Vercel CLI deployment guide](https://vercel.com/docs/projects/deploy-from-cli)
 
-### Original workspace
+### Repository layout
 
-OfferTrust verifies recruitment offers and surfaces document and contact risks. The platform is being built in the phases defined in [the brief](OFFERTRUST_AGENT_PROMPT.md). See [architecture](docs/ARCHITECTURE.md), [decisions](DECISIONS.md) and [security](SECURITY.md).
-
-## Local development
-
-Use PostgreSQL and the backing services with Docker Compose. Copy `.env.example` to `.env`, then run `docker compose up --build`. The web entry point is http://localhost:3000, the API documentation is http://localhost:8000/docs, and Mailpit is http://localhost:8025.
-
-A smaller fictional-data development mode supports SQLite and local encrypted objects. Install Python 3.12 and Node, then install `apps/api/requirements.txt` and run `npm ci`. Set `OFFERTRUST_DEMO=1` and `PYTHONPATH=apps/api;apps/worker` in PowerShell, then run `python -m uvicorn offertrust.main:app --port 8000`. In a second terminal, run `npm run dev`. Only use synthetic documents in this mode.
-
-Run `python -m pytest`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` before proposing changes.
-
-## OfferSeal
-
-Sign up, confirm your email and enroll TOTP. Create a company, verify its DNS challenge, and issue from a company-domain account. Email invitations let verified recruiters join after they enroll TOTP. A sealed PDF can be downloaded from the company workspace. Its public verification page links to the Merkle inclusion proof.
+| Path | Contents |
+| --- | --- |
+| `apps/hackathon` | The submitted app. Everything above refers to it |
+| `docs` | [AI usage](docs/AI_USAGE.md), [decisions](docs/DECISIONS.md), [plan](docs/PLAN.md), [hackathon brief](docs/HACKATHON_BRIEF.md) and screenshots |
+| `legacy` | An earlier FastAPI and Next.js prototype, kept for reference and not part of the submission. See [its README](legacy/README.md) |

@@ -9,11 +9,22 @@ export const noiseFraction = 0.015;
 const roundTo = 10_000;
 
 export type Contribution = {
-  candidateId: string; company: string; role: string; location: string; ctc: number; createdAt: Date;
+  candidateId: string;
+  company: string;
+  role: string;
+  location: string;
+  ctc: number;
+  createdAt: Date;
 };
 export type Dimension = "company" | "role" | "location";
 export type Bucket = {
-  label: string; contributors: number; p25: number; median: number; p75: number; from: Date; to: Date;
+  label: string;
+  contributors: number;
+  p25: number;
+  median: number;
+  p75: number;
+  from: Date;
+  to: Date;
 };
 export const pooledEmployers = "Other verified employers";
 
@@ -27,7 +38,10 @@ export function quantile(sorted: number[], q: number) {
 }
 
 export function median(values: number[]) {
-  return quantile([...values].sort((a, b) => a - b), 0.5);
+  return quantile(
+    [...values].sort((a, b) => a - b),
+    0.5,
+  );
 }
 
 /** Deterministic value in [-1, 1] for a key, so reloading a page cannot average the noise away. */
@@ -40,10 +54,16 @@ export function keyedUnit(key: string) {
   return ((hash >>> 0) / 0xffffffff) * 2 - 1;
 }
 
+/** Applies keyed noise of up to 1.5% and rounds to the nearest ₹10,000, so no exact salary is published. */
 export function publishAmount(value: number, key: string) {
-  return Math.round(value * (1 + keyedUnit(key) * noiseFraction) / roundTo) * roundTo;
+  return Math.round((value * (1 + keyedUnit(key) * noiseFraction)) / roundTo) * roundTo;
 }
 
+/**
+ * Published p25, median and p75 for one bucket, or null below `minContributors` (five) distinct people.
+ * The noise is keyed to the bucket and its contributor count, so an unchanged bucket always shows the
+ * same figures. Re-sorting after noise keeps p25 <= median <= p75.
+ */
 function summarize(label: string, rows: Contribution[], key: string): Bucket | null {
   // One value per person: their most recent offer in this bucket.
   const latest = new Map<string, Contribution>();
@@ -59,8 +79,13 @@ function summarize(label: string, rows: Contribution[], key: string): Bucket | n
     .sort((a, b) => a - b);
   const dates = people.map(({ createdAt }) => createdAt.getTime());
   return {
-    label, contributors: latest.size, p25, median: mid, p75,
-    from: new Date(Math.min(...dates)), to: new Date(Math.max(...dates)),
+    label,
+    contributors: latest.size,
+    p25,
+    median: mid,
+    p75,
+    from: new Date(Math.min(...dates)),
+    to: new Date(Math.max(...dates)),
   };
 }
 
@@ -70,7 +95,7 @@ function summarize(label: string, rows: Contribution[], key: string): Bucket | n
  */
 export function compensationBuckets(rows: Contribution[], dimension: Dimension) {
   const groups = new Map<string, Contribution[]>();
-  for (const row of rows) groups.set(row[dimension], [...groups.get(row[dimension]) ?? [], row]);
+  for (const row of rows) groups.set(row[dimension], [...(groups.get(row[dimension]) ?? []), row]);
   const buckets: Bucket[] = [];
   const pooled: Contribution[] = [];
   for (const [label, group] of groups) {
@@ -101,5 +126,5 @@ export function formatDuration(ms: number) {
 
 /** Share as a whole-number percentage, or null below the publication threshold. */
 export function rescissionRate(sealed: number, rescinded: number) {
-  return sealed >= minSealedForRate ? Math.round(rescinded / sealed * 100) : null;
+  return sealed >= minSealedForRate ? Math.round((rescinded / sealed) * 100) : null;
 }

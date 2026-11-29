@@ -1,28 +1,6 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  checks:
-    runs-on: ubuntu-latest
-    env:
-      OFFERTRUST_DEMO: "1"
-      PYTHONPATH: apps/api:apps/worker
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-      - run: pip install -r apps/api/requirements.txt
-      - run: ruff check .
-      - run: pytest
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
   hackathon:
     runs-on: ubuntu-latest
     defaults:
@@ -37,6 +15,33 @@ jobs:
           cache-dependency-path: apps/hackathon/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      - run: npm run format:check
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test
+  legacy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: legacy
+    env:
+      OFFERTRUST_DEMO: "1"
+      PYTHONPATH: apps/api:apps/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: legacy/package-lock.json
+      - run: pip install -r apps/api/requirements.txt
+      - run: ruff check .
+      - run: pytest
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

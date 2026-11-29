@@ -10,8 +10,14 @@ export default async function CandidateLookup() {
   const verified = await verifiedRecruiter(db, user);
   return (
     <Workspace user={user} title="Candidate offer lookup">
-      <Link href="/hr" className="underline">Back to recruiter workspace</Link>
-      {verified ? <LookupForm /> : <p className="card">Candidate lookup requires a verified recruiter account.</p>}
+      <Link href="/hr" className="underline">
+        Back to recruiter workspace
+      </Link>
+      {verified ? (
+        <LookupForm />
+      ) : (
+        <p className="card">Candidate lookup requires a verified recruiter account.</p>
+      )}
     </Workspace>
   );
 }

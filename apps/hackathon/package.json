@@ -10,6 +10,8 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
     "seed": "node --env-file-if-exists=.env --import tsx prisma/seed.ts",
     "samples": "node --import tsx scripts/generate-samples.ts"
@@ -37,6 +39,7 @@
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.5.0",
+    "prettier": "3.10.1",
     "prisma": "^6.19.0",
     "tailwindcss": "^4.1.0",
     "tsx": "^4.20.0",
