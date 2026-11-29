@@ -4,9 +4,9 @@
 
 Students can receive several recruitment offers in one placement cycle. Candidates need to find out who actually sent an offer. Recruiters need a reliable way to check shared offers, and candidates need control over their compensation data.
 
-The [hackathon app](apps/hackathon) runs in a single Next.js project with Prisma, PostgreSQL and Auth.js. It connects recruiters to approved companies, creates signed offer letters with QR codes and lets anyone verify a signed record by OfferTrust ID.
+The [hackathon app](apps/hackathon) runs in a single Next.js project with Prisma, PostgreSQL and Auth.js. It connects recruiters to approved companies, creates signed offer letters with QR codes, and checks uploaded letters for tampering and recruitment fraud signals.
 
-**Live shell** [offertrust-hackathon.vercel.app](https://offertrust-hackathon.vercel.app). Sign-in and signed offer lookup are available locally. The Vercel deployment needs a database connection after Neon Marketplace approval.
+**Live demo** [offertrust-hackathon.vercel.app](https://offertrust-hackathon.vercel.app). Vercel connects to a dedicated Neon database with fictional demo accounts.
 
 ### Run the hackathon app
 
@@ -32,6 +32,8 @@ All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page off
 4. Sign in as Ananya (`ananya@student.test`). Check that the offer and compensation appear in My offers.
 5. Sign in as Globex HR (`hr@globex.test`). Try downloading the Acme offer PDF. The server returns 404.
 6. To try organization enrollment, use `admin@newfield.test` with website `https://newfield.test`, official domain `newfield.test` and CIN `U12345MH2020PTC000006`. Approve it from `admin1@offertrust.test`. Sign back in as the company admin to create a single-use recruiter invitation.
+7. On `/verify`, upload the edited Acme sample to see the digest mismatch. Upload the fee-demand sample and Globex copy to see the rule signals and known-template match.
+8. As Ravi, go to **Upload an offer** and analyze the Initech sample. Confirm the details and submit it for review. Sign in as Initech HR (`hr@initech.test`), open **Review submitted letters**, and choose **Not issued by us** with a reason. Ravi sees **Rejected** and the reason. Platform admins see the resulting case and can download its evidence.
 
 ### Requirement coverage
 
@@ -40,9 +42,9 @@ All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page off
 | Role-based workspaces | `/candidate`, `/hr`, `/company`, `/coordinator`, `/admin` | Seeded sign-in and server-side role checks |
 | Company and recruiter verification | `/company`, `/admin`, `/invite/[token]` | Registration checks, admin decision and single-use invitation |
 | Official offer issuance | `/hr` | Ed25519 signature and QR PDF |
-| Public offer verification | `/verify/[code]` | Offer ID and signature check, expiry on read |
+| Public offer verification | `/verify`, `/verify/[code]` | Offer ID, signed PDF digest, expiry on read and unsigned-letter risk signals |
 | Candidate offers | `/candidate` | Compensation and owner-scoped PDF download |
-| Candidate uploads, fraud detection and recruiter review | | Pending |
+| Candidate uploads, fraud detection and recruiter review | `/candidate/upload`, `/hr/review`, `/admin` | PDF extraction and correction, duplicate file and template checks, recruiter decisions and evidence cases |
 | Offer lifecycle and audit trail | | Pending |
 | Candidate consent and HR lookup | | Pending |
 | Fraud reports, blacklist and appeals | | Pending |
@@ -62,6 +64,8 @@ flowchart LR
 ### Security and deployment
 
 Credentials are hashed with bcrypt. Protected pages check the role at the route and reload account permissions on the server. Offer downloads require current ownership, company membership or platform administrator access. The AES-256-GCM ciphertext and SHA-256 document digest are stored in PostgreSQL. The digest is part of the Ed25519-signed payload. Public verification omits candidate and compensation details.
+
+Uploads support text-based PDFs up to 4 MB and 12 pages. The limit fits Vercel’s request body cap. Previewing stores one encrypted draft per candidate with a 30-minute submission window. A new preview replaces that candidate’s prior draft. Public PDF checks do not persist a document. The sample PDFs are fictional and can be regenerated with `npm run samples`.
 
 In the Vercel project, set the production `DATABASE_URL`, `AUTH_SECRET`, `DOCUMENT_ENCRYPTION_KEY`, and `APP_URL`. Set `DEMO_MODE=true` for the dedicated fictional demo database. Apply `npx prisma migrate deploy` and `npm run seed` with the same database URL, encryption key and app URL. Deploy from `apps/hackathon` with `vercel deploy --prod`. Verify `/api/health`, seeded sign-in and `/verify/OT-2026-ACME23` after deployment. [Vercel CLI deployment guide](https://vercel.com/docs/projects/deploy-from-cli)
 

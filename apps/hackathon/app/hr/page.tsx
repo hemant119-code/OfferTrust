@@ -2,6 +2,7 @@ import { Workspace } from "@/components/workspace";
 import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { issueOffer } from "./actions";
+import Link from "next/link";
 
 export default async function Recruiter({ searchParams }: { searchParams: Promise<{ error?: string; issued?: string }> }) {
   const user = await requireUser("HR");
@@ -22,6 +23,7 @@ export default async function Recruiter({ searchParams }: { searchParams: Promis
         <p className="mt-3">{company ? company.brandName : "No organization assigned"}</p>
         {verified && <span className="role">Verified HR</span>}
       </section>
+      {verified && <Link href="/hr/review" className="button button-outline justify-self-start">Review submitted letters</Link>}
       {verified && <section className="card stack">
         <h2>Issue a signed offer</h2>
         {params.error && <p role="alert" className="error">The offer couldn’t be issued. Check the dates and compensation, then try again.</p>}

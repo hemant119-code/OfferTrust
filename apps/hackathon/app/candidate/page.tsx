@@ -2,6 +2,8 @@ import { Workspace } from "@/components/workspace";
 import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import Link from "next/link";
+import { RiskSummary } from "@/components/risk-summary";
+import { fraudSignals, summarizeRisk } from "@/lib/fraud-rules";
 
 export default async function Candidate() {
   const user = await requireUser("CANDIDATE");
@@ -14,6 +16,7 @@ export default async function Candidate() {
     select: {
       offerCode: true, role: true, ctc: true, fixed: true, variable: true,
       offerStatus: true, verificationStatus: true, expiresAt: true,
+      fraudSignals: true, reviewRequest: { select: { decisionNote: true } },
       company: { select: { brandName: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -27,7 +30,10 @@ export default async function Candidate() {
       </section>
       <section className="card stack">
         <h2>My offers</h2>
-        {offers.length ? <ul className="data-list">{offers.map((offer) => (
+        <Link href="/candidate/upload" className="button button-outline justify-self-start">Upload an offer</Link>
+        {offers.length ? <ul className="data-list">{offers.map((offer) => {
+          const result = fraudSignals.safeParse(offer.fraudSignals);
+          return (
           <li key={offer.offerCode}>
             <strong>{offer.role} · {offer.company.brandName}</strong>
             <p>{money.format(offer.ctc)} CTC · {money.format(offer.fixed)} fixed · {money.format(offer.variable)} variable</p>
@@ -37,8 +43,14 @@ export default async function Candidate() {
               <Link className="underline" href={`/verify/${offer.offerCode}`}>Verify {offer.offerCode}</Link>
               <a className="underline" href={`/api/offers/${offer.offerCode}/document`}>Download PDF</a>
             </div>
+            {offer.reviewRequest?.decisionNote && <p className="mt-2">Review note: {offer.reviewRequest.decisionNote}</p>}
+            {result.success && <details className="mt-2">
+              <summary className="cursor-pointer">Document risk signals</summary>
+              <RiskSummary {...summarizeRisk(result.data)} />
+            </details>}
           </li>
-        ))}</ul> : <p>Signed offers sent to your account will appear here.</p>}
+          );
+        })}</ul> : <p>Signed and uploaded offers will appear here.</p>}
       </section>
     </Workspace>
   );

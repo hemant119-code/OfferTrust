@@ -63,6 +63,7 @@ model User {
   isBlacklisted  Boolean      @default(false)
   createdAt      DateTime     @default(now())
   candidate      CandidateProfile?
+  uploadDraft    UploadDraft?
   receivedOffers Offer[]      @relation("CandidateOffers")
   issuedOffers   Offer[]      @relation("IssuedOffers")
 }
@@ -130,12 +131,54 @@ model Offer {
   signature          String?
   documentBytes      Bytes?
   documentSha256     String?
+  documentSketch     Int[]               @default([])
+  fraudScore         Int?
+  fraudSignals       Json?
+  reviewRequest      VerificationRequest?
+  fraudCase          FraudCase?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
   @@index([candidateId, createdAt])
   @@index([companyId, createdAt])
   @@index([candidateEmail])
+  @@index([documentSha256])
+}
+
+model UploadDraft {
+  ownerId       String   @id
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  token         String   @unique
+  documentBytes Bytes
+  documentSha256 String
+  documentSketch Int[]
+  fraudSignals  Json
+  recognizedCompanyId String?
+  expiresAt     DateTime
+}
+
+enum ReviewStatus {
+  OPEN
+  CONFIRMED
+  DENIED
+}
+
+model VerificationRequest {
+  offerId       String       @id
+  offer         Offer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  status        ReviewStatus @default(OPEN)
+  decidedById   String?
+  decisionNote  String?
+  decidedAt     DateTime?
+  createdAt     DateTime     @default(now())
+}
+
+model FraudCase {
+  id            String   @id @default(cuid())
+  offerId       String   @unique
+  offer         Offer    @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  reason        String
+  createdAt     DateTime @default(now())
 }
 
 model RecruiterInvite {
