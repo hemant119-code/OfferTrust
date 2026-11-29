@@ -28,7 +28,8 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           <div className="account-grid">
             {accounts.map((account) => (
               <form action={loginDemo} key={account.email}>
-                <button className="account card" name="email" value={account.email}>
+                <input type="hidden" name="email" value={account.email} />
+                <button className="account card">
                   <strong>{account.name}</strong><span>{roleLabels[account.role]}</span><small>{account.email}</small>
                 </button>
               </form>

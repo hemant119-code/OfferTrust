@@ -7,9 +7,9 @@ import { db } from "@/lib/db";
 import { makeCompanyKeys } from "@/lib/crypto";
 import { organizationChecks } from "@/lib/organizations";
 
-export async function reviewCompany(form: FormData) {
+export async function reviewCompany(id: string, decision: string) {
   const admin = await requireUser("ADMIN");
-  const data = z.object({ id: z.cuid(), decision: z.enum(["approve", "reject"]) }).safeParse(Object.fromEntries(form));
+  const data = z.object({ id: z.cuid(), decision: z.enum(["approve", "reject"]) }).safeParse({ id, decision });
   if (!data.success) redirect("/admin?error=1");
   const company = await db.company.findFirst({
     where: { id: data.data.id, status: "PENDING" },

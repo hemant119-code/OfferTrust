@@ -25,11 +25,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
               <li key={company.id}><strong>{company.legalName}</strong>{company.status}
                 {company.status === "PENDING" && <>
                   <p className="mt-1">Website domain {checks.domain ? "matches company admin" : "needs confirmation"} · CIN/GSTIN format {checks.registrationId ? "valid" : "invalid"}</p>
-                  <form action={reviewCompany} className="actions mt-3">
-                    <input type="hidden" name="id" value={company.id} />
-                    {checks.domain && checks.registrationId && <button className="button" name="decision" value="approve">Approve</button>}
-                    <button className="button button-outline" name="decision" value="reject">Reject</button>
-                  </form>
+                  <div className="actions mt-3">
+                    {checks.domain && checks.registrationId && (
+                      <form action={reviewCompany.bind(null, company.id, "approve")}>
+                        <button className="button">Approve</button>
+                      </form>
+                    )}
+                    <form action={reviewCompany.bind(null, company.id, "reject")}>
+                      <button className="button button-outline">Reject</button>
+                    </form>
+                  </div>
                 </>}
               </li>
             );
