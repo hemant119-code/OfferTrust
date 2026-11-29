@@ -1,4 +1,5 @@
 import type { Role } from "@prisma/client";
+import Link from "next/link";
 import { signOut } from "@/auth";
 import { roleLabels } from "@/lib/roles";
 
@@ -14,6 +15,10 @@ export function Workspace({ user, title, children }: {
           <span className="role">{roleLabels[user.role]}</span>
           <strong>{user.name}</strong>
         </div>
+        <nav className="stack" aria-label="Workspace">
+          <Link href="/cases" className="underline">Reports and cases</Link>
+          <Link href="/blacklist" className="underline">Public blacklist</Link>
+        </nav>
         <form action={async () => {
           "use server";
           await signOut({ redirectTo: "/" });

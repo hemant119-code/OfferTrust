@@ -74,6 +74,11 @@ model User {
   receivedAccessRequests AccessRequest[] @relation("AccessSubject")
   loggedViews    DataAccessLog[] @relation("DataViewer")
   dataViews      DataAccessLog[] @relation("DataSubject")
+  filedReports   FraudReport[]
+  caseResponses  SubjectResponse[]
+  caseApprovals  BlacklistApproval[]
+  appeals        Appeal[] @relation("Appellant")
+  appealDecisions Appeal[] @relation("AppealDecider")
 }
 
 enum Visibility {
@@ -151,6 +156,7 @@ model Offer {
   fraudSignals       Json?
   reviewRequest      VerificationRequest?
   fraudCase          FraudCase?
+  reports            FraudReport[]
   accessLogs         DataAccessLog[]
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
@@ -282,4 +288,139 @@ model RecruiterInvite {
   claimedAt  DateTime?
 
   @@unique([companyId, email])
+}
+
+enum ReportSubject {
+  COMPANY
+  RECRUITER
+  CANDIDATE
+  DOMAIN
+  EMAIL
+  PHONE
+  UPI
+  DOCUMENT
+}
+
+enum ReportCategory {
+  FEE_DEMAND
+  IMPERSONATION
+  FORGED_LETTER
+  FAKE_RECRUITER
+  OTHER
+}
+
+enum InvestigationStatus {
+  SUBMITTED
+  UNDER_INVESTIGATION
+  AWAITING_RESPONSE
+  BLACKLISTED
+  DISMISSED
+}
+
+enum BlacklistStatus {
+  ACTIVE
+  REVOKED_ON_APPEAL
+}
+
+enum AppealStatus {
+  PENDING
+  UPHELD
+  OVERTURNED
+}
+
+/// Groups every report that names the same identifier while the case is open.
+model Investigation {
+  id                 String              @id @default(cuid())
+  subjectType        ReportSubject
+  subjectRef         String
+  subjectLabel       String
+  status             InvestigationStatus @default(SUBMITTED)
+  assignedAdminId    String?
+  responseDueAt      DateTime?
+  responseSkipReason String?
+  decisionReason     String?
+  decidedAt          DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  reports            FraudReport[]
+  responses          SubjectResponse[]
+  approvals          BlacklistApproval[]
+  entry              BlacklistEntry?
+
+  @@index([subjectType, subjectRef, status])
+  @@index([status, createdAt])
+}
+
+model FraudReport {
+  id              String         @id @default(cuid())
+  investigationId String
+  investigation   Investigation  @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  reporterId      String?
+  reporter        User?          @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+  reporterEmail   String?
+  category        ReportCategory
+  description     String
+  offerId         String?
+  offer           Offer?         @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  evidenceSha256  String?
+  createdAt       DateTime       @default(now())
+
+  @@index([investigationId])
+  @@index([reporterId, createdAt])
+}
+
+model SubjectResponse {
+  id              String        @id @default(cuid())
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  responderId     String
+  responder       User          @relation(fields: [responderId], references: [id], onDelete: Restrict)
+  explanation     String
+  createdAt       DateTime      @default(now())
+}
+
+model BlacklistApproval {
+  id              String        @id @default(cuid())
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  adminId         String
+  admin           User          @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  reason          String
+  createdAt       DateTime      @default(now())
+
+  @@unique([investigationId, adminId])
+}
+
+model BlacklistEntry {
+  id              String          @id @default(cuid())
+  investigationId String          @unique
+  investigation   Investigation   @relation(fields: [investigationId], references: [id], onDelete: Restrict)
+  subjectType     ReportSubject
+  subjectRef      String
+  publicLabel     String
+  category        ReportCategory
+  reason          String
+  status          BlacklistStatus @default(ACTIVE)
+  createdAt       DateTime        @default(now())
+  reviewAt        DateTime
+  appeals         Appeal[]
+
+  @@index([subjectType, subjectRef, status])
+}
+
+model Appeal {
+  id             String         @id @default(cuid())
+  entryId        String
+  entry          BlacklistEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  appellantId    String
+  appellant      User           @relation("Appellant", fields: [appellantId], references: [id], onDelete: Restrict)
+  explanation    String
+  status         AppealStatus   @default(PENDING)
+  decidedById    String?
+  decidedBy      User?          @relation("AppealDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decisionReason String?
+  decidedAt      DateTime?
+  createdAt      DateTime       @default(now())
+
+  @@index([entryId, status])
 }

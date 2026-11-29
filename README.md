@@ -36,6 +36,9 @@ All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page off
 8. As Ravi, go to **Upload an offer** and analyze the Initech sample. Confirm the details and submit it for review. Sign in as Initech HR (`hr@initech.test`), open **Review submitted letters**, and choose **Not issued by us** with a reason. Ravi sees **Rejected** and the reason. Platform admins see the resulting case and can download its evidence.
 9. As Ananya, choose **Manage offer** to accept a verified offer. Open its timeline to find the status change and ledger hash. As a platform admin, select **Verify ledger integrity** to validate the chain.
 10. As Globex HR, look up `ananya@student.test` and request **Full compensation** access. Approve for seven days from Ananya’s **Manage privacy** page. Look up the candidate again as Globex HR to see the approved details. Ananya can review **Who viewed my data**, then revoke the grant and repeat the lookup to confirm that access ends.
+11. Open `/report` signed out and report the domain `hr@fake-recruit.in` with your email. Report `https://www.fake-recruit.in/apply` again to see it join the same case. As Ananya, report the recruiter `priya.hr@acme.test`.
+12. As `admin1@offertrust.test`, open the recruiter case from **Fraud investigations**. Start the investigation and request a reply. As Priya, reply from **Reports and cases**. Back as admin 1, approve blacklisting with a reason. Approve again as `admin2@offertrust.test` to publish the entry. Priya is now confined to **Reports and cases** and can appeal. Admins 1 and 2 cannot decide the appeal, but `admin3@offertrust.test` can overturn it, which restores Priya's access.
+13. As an admin, open the `fake-recruit.in` case. Record why no reply is possible, then approve it with two admins. On `/verify`, upload the fee-demand Acme sample. It is flagged because `acme-careers.co` is on the seeded public blacklist.
 
 ### Screenshots
 
@@ -56,7 +59,7 @@ All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page off
 | Candidate uploads, fraud detection and recruiter review | `/candidate/upload`, `/hr/review`, `/admin` | PDF extraction and correction, duplicate file and template checks, recruiter decisions and evidence cases |
 | Offer lifecycle and audit trail | `/candidate/[code]`, `/hr`, `/company/audit`, `/admin` | Validated transitions, offer timelines, company-scoped events and hash-chain integrity |
 | Candidate consent and HR lookup | `/candidate/privacy`, `/hr/lookup` | Defaults, offer-scoped company grants, request decisions, expiration, revocation and view logs |
-| Fraud reports, blacklist and appeals | | Pending |
+| Fraud reports, blacklist and appeals | `/report`, `/admin/cases/[id]`, `/cases`, `/blacklist` | Reports grouped by normalized identifier, enforced case states, right of reply, two-admin blacklist, masked public list, independent appeal review and upload matching |
 | Transparency and placement analytics | `/coordinator` | Institution and registered candidate count only |
 | AI extraction and assessment | `/verify`, `/candidate/upload` | Optional Claude Haiku 5.5 summaries and reviewable compensation and employer suggestions |
 
@@ -77,6 +80,8 @@ Credentials are hashed with bcrypt. Protected pages check the role at the route 
 Uploads support text-based PDFs up to 4 MB and 12 pages. The limit fits Vercel’s request body cap. Previewing stores one encrypted draft per candidate with a 30-minute submission window. A new preview replaces that candidate’s prior draft. Public PDF checks do not persist a document. The sample PDFs are fictional and can be regenerated with `npm run samples`.
 
 Set a sensitive `LLM_API_KEY` to enable Claude Haiku 5.5. The app checks letters using local rules when the key is absent or the provider is unavailable. [AI usage and data handling](docs/AI_USAGE.md)
+
+Anyone can report a domain, email, phone number, UPI ID, OfferTrust company, recruiter, candidate or letter. Anonymous reporters give a contact email. Reports that name the same normalized identifier join one open case. A recruiter's "Not issued by us" decision files a report on the document automatically. Cases move from submitted to under investigation to awaiting response to a decision, and every step is written to the audit ledger. Reported accounts and company admins get seven days to reply in `/cases`. An admin can close the window early for the demo. External identifiers skip the reply step only after an admin records why. A blacklist needs two different admins, neither of whom filed a report in the case. Dismissal needs one admin's written reason. A blacklisted company cannot issue offers. A blacklisted recruiter can sign in only to reply or appeal. Uploaded letters containing a listed external identifier are flagged as high risk. An admin who did not approve the original decision reviews each appeal, and overturning it reverses the effect. Report evidence is limited to a linked OfferTrust offer and its document hash. Separate evidence uploads and email notifications are not implemented.
 
 Offer mutations and their audit events commit in the same PostgreSQL transaction. The audit ledger hashes each event with the previous digest. Integrity checks also compare the final row against the stored ledger head to detect a missing tail. The demo seed records preexisting offers as snapshots.
 

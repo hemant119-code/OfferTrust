@@ -13,6 +13,7 @@ export default function Home() {
             <Link href="/login?as=candidate" className="button button-outline">I’m a candidate</Link>
             <Link href="/login?as=hr" className="button button-outline">I’m hiring</Link>
           </div>
+          <p className="muted mt-4">Asked to pay a fee for a job? <Link href="/report" className="underline">Report it</Link> or check the <Link href="/blacklist" className="underline">public blacklist</Link>.</p>
         </div>
         <aside className="preview">
           <ShieldCheck size={36} aria-hidden />

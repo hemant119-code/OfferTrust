@@ -5,7 +5,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { dashboards } from "@/lib/roles";
 
-export async function requireUser(role?: Role) {
+export async function requireUser(role?: Role, options: { allowBlacklisted?: boolean } = {}) {
   const session = await auth();
   if (!session?.user.id) redirect("/login");
   const user = await db.user.findUnique({
@@ -15,7 +15,9 @@ export async function requireUser(role?: Role) {
       institutionId: true, isBlacklisted: true,
     },
   });
-  if (!user || (user.isBlacklisted && user.role === "HR")) redirect("/login?blocked=1");
+  if (!user) redirect("/login");
+  // A blacklisted recruiter keeps access only to the case pages, where they can reply or appeal.
+  if (user.isBlacklisted && user.role === "HR" && !options.allowBlacklisted) redirect("/cases?blocked=1");
   if (role && user.role !== role) redirect(dashboards[user.role]);
   return user;
 }

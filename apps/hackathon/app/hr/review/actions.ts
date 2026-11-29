@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { appendAudit } from "@/lib/audit-ledger";
+import { fileReport } from "@/lib/investigations";
 
 export async function reviewLetter(offerId: string, decision: "CONFIRMED" | "DENIED", form: FormData) {
   const recruiter = await requireUser("HR");
@@ -47,6 +48,19 @@ export async function reviewLetter(offerId: string, decision: "CONFIRMED" | "DEN
           } : {}),
         },
       });
+      if (decision === "DENIED") {
+        const { documentSha256 } = await transaction.offer.findUniqueOrThrow({
+          where: { id: offerId }, select: { documentSha256: true },
+        });
+        if (documentSha256) {
+          // The employer's denial is itself evidence, so it opens (or joins) a fraud case on the document.
+          await fileReport(transaction, {
+            subjectType: "DOCUMENT", subjectRef: documentSha256, subjectLabel: documentSha256,
+            category: "FORGED_LETTER", reporterId: issuer.id, reporterEmail: null, offerId, evidenceSha256: documentSha256,
+            description: `The named employer denied issuing this letter. Recruiter note: ${parsed.data.note}`,
+          });
+        }
+      }
       await appendAudit(transaction, {
         actorId: issuer.id, entityType: "OFFER", entityId: offerId,
         action: decision === "CONFIRMED" ? "LETTER_CONFIRMED" : "LETTER_DENIED",

@@ -32,10 +32,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const user = await db.user.findUnique({
           where: { email },
-          select: { id: true, name: true, email: true, role: true, passwordHash: true, isBlacklisted: true },
+          select: { id: true, name: true, email: true, role: true, passwordHash: true },
         });
         const valid = await compare(password, user?.passwordHash ?? dummyHash);
-        if (!valid || !user || (user.isBlacklisted && user.role === "HR")) return null;
+        // Blacklisted recruiters can still sign in, but requireUser confines them to /cases to reply or appeal.
+        if (!valid || !user) return null;
         return { id: user.id, name: user.name, email: user.email, role: user.role };
       },
     }),

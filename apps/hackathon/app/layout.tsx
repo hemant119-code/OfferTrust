@@ -15,7 +15,14 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
         <header className="topbar">
           <nav className="shell nav" aria-label="Main navigation">
             <Link href="/" className="brand"><ShieldCheck aria-hidden size={25} /> OfferTrust</Link>
-            <Link href="/login" className="button button-outline">Sign in</Link>
+            <div className="flex items-center gap-4">
+              <div className="hidden sm:flex gap-4">
+                <Link href="/verify" className="underline">Verify</Link>
+                <Link href="/blacklist" className="underline">Blacklist</Link>
+                <Link href="/report" className="underline">Report fraud</Link>
+              </div>
+              <Link href="/login" className="button button-outline">Sign in</Link>
+            </div>
           </nav>
         </header>
         {children}

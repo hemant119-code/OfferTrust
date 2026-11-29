@@ -55,6 +55,7 @@ export default async function OfferTimeline({ params, searchParams }: {
             </form>
           ))}
           <a href={`/api/offers/${code}/document`} className="underline">Download PDF</a>
+          <Link href={`/report?offer=${code}`} className="underline">Report this letter</Link>
         </div>
       </section>
       <section className="card stack">

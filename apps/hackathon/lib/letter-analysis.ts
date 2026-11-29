@@ -5,6 +5,7 @@ import { sha256, verifyOffer } from "@/lib/crypto";
 import { maxLetterBytes } from "@/lib/letter-input";
 import { aiIsConfigured, aiRiskSignal, reviewWithAi } from "@/lib/ai";
 import { buildAiEvidence, groundCompensation } from "@/lib/ai-evidence";
+import { externalSubjects, matchBlacklist, subjectLabels } from "@/lib/investigation-rules";
 import {
   extractOfferFields, identifyCompany, reviewRules, summarizeRisk, templateSimilarity, templateSketch,
   type Signal,
@@ -121,6 +122,15 @@ export async function analyzeLetter(file: FormDataEntryValue | null, owner?: { i
   }
   if (company && matches.some((other) => other.companyId !== company.id)) {
     signals.push({ code: "TEMPLATE_REUSED_ACROSS_COMPANIES", severity: "CRITICAL", points: 50, message: "A nearly identical letter template appears under a different company name." });
+  }
+  const listed = matchBlacklist({ text, emails: fields.emails, digest }, await db.blacklistEntry.findMany({
+    where: { status: "ACTIVE", subjectType: { in: [...externalSubjects] } },
+    select: { subjectType: true, subjectRef: true }, take: 5_000,
+  }));
+  if (listed.length) {
+    const kinds = [...new Set(listed.map(({ subjectType }) => subjectLabels[subjectType].toLowerCase()))].join(", ");
+    signals.push({ code: "BLACKLIST_MATCH", severity: "CRITICAL", points: 60,
+      message: `The letter contains a ${kinds} on the OfferTrust public blacklist.` });
   }
   let suggestedCompanyId: string | undefined;
   let aiPrefill = false;
