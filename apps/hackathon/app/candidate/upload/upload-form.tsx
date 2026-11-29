@@ -15,6 +15,7 @@ function ConfirmLetter({ preview, companies }: {
     <section className="card stack">
       <h2>Review extracted details</h2>
       {preview.risk && <RiskSummary {...preview.risk} />}
+      {preview.aiPrefill && <p>AI suggested some compensation fields or the employer selection. Check those details against the letter.</p>}
       <p>Check these details against your letter. Submitting shares the PDF with the selected employer’s verified recruiters for review.</p>
       {state.error && <p className="error" role="alert">{state.error}</p>}
       <form action={action} className="stack">

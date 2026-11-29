@@ -3,6 +3,8 @@ import { getDocumentProxy, getMeta } from "unpdf";
 import { db } from "@/lib/db";
 import { sha256, verifyOffer } from "@/lib/crypto";
 import { maxLetterBytes } from "@/lib/letter-input";
+import { aiIsConfigured, aiRiskSignal, reviewWithAi } from "@/lib/ai";
+import { buildAiEvidence, groundCompensation } from "@/lib/ai-evidence";
 import {
   extractOfferFields, identifyCompany, reviewRules, summarizeRisk, templateSimilarity, templateSketch,
   type Signal,
@@ -120,8 +122,31 @@ export async function analyzeLetter(file: FormDataEntryValue | null, owner?: { i
   if (company && matches.some((other) => other.companyId !== company.id)) {
     signals.push({ code: "TEMPLATE_REUSED_ACROSS_COMPANIES", severity: "CRITICAL", points: 50, message: "A nearly identical letter template appears under a different company name." });
   }
+  let suggestedCompanyId: string | undefined;
+  let aiPrefill = false;
+  if (!sameOwnerDocument && !signedOffer?.signature && aiIsConfigured()) {
+    const domains = new Set(fields.emails.map((email) => email.split("@")[1]));
+    const possibleCompanies = owner && !company ? companies.filter((candidate) =>
+      candidate.status === "VERIFIED" && candidate.officialDomains.some((domain) => domains.has(domain))) : [];
+    const singleCompany = possibleCompanies.length === 1 ? possibleCompanies[0] : undefined;
+    const evidence = buildAiEvidence({
+      signals, privatePreview: owner ? { text, employerOptionCount: singleCompany ? 1 : 0 } : undefined,
+    });
+    const review = await reviewWithAi(evidence);
+    if (review) {
+      signals.push(aiRiskSignal(review));
+      if (owner) {
+        const compensation = groundCompensation({
+          ctc: fields.ctc, fixed: fields.fixed, variable: fields.variable,
+        }, review.compensation, evidence.compensation);
+        Object.assign(fields, compensation.fields);
+        if (review.employerOption === 1 && singleCompany) suggestedCompanyId = singleCompany.id;
+        aiPrefill = Boolean(compensation.changed.length || suggestedCompanyId);
+      }
+    }
+  }
   return {
-    bytes, digest, sketch, fields, company, record, sameOwnerDocument: Boolean(sameOwnerDocument),
+    bytes, digest, sketch, fields, company, suggestedCompanyId, aiPrefill, record, sameOwnerDocument: Boolean(sameOwnerDocument),
     signedForOwner: Boolean(owner && signedOffer?.signature && signedOffer.documentSha256 === digest && signedOffer.candidateEmail === owner.email),
     ...summarizeRisk(signals satisfies Signal[]),
   };
