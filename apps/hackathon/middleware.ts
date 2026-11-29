@@ -9,7 +9,7 @@ export default auth((request) => {
   const role = request.auth?.user.role;
   const destination = !role ? "/login" :
     canAccessDashboard(role, request.nextUrl.pathname) ? null : dashboards[role];
-  if (destination) return new NextResponse(null, { status: 307, headers: { Location: destination } });
+  if (destination) return NextResponse.redirect(new URL(destination, process.env.APP_URL || request.url));
 });
 
 export const config = {
