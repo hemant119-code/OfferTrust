@@ -12,6 +12,7 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
   return (
     <html lang="en">
       <body>
+        <a href="#content" className="skip-link">Skip to main content</a>
         <header className="topbar">
           <nav className="shell nav" aria-label="Main navigation">
             <Link href="/" className="brand"><ShieldCheck aria-hidden size={25} /> OfferTrust</Link>
@@ -26,7 +27,7 @@ export default function Layout({ children }: Readonly<{ children: React.ReactNod
             </div>
           </nav>
         </header>
-        {children}
+        <div id="content" tabIndex={-1}>{children}</div>
       </body>
     </html>
   );

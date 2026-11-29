@@ -8,6 +8,51 @@ The [hackathon app](apps/hackathon) runs in a single Next.js project with Prisma
 
 **Live demo** [offertrust-hackathon.vercel.app](https://offertrust-hackathon.vercel.app). Vercel connects to a dedicated Neon database with fictional demo accounts.
 
+### Evaluation summary
+
+Each criterion below links to the code that meets it. Everything named here is in [`apps/hackathon`](apps/hackathon).
+
+| Criterion | What we did | Where to look |
+| --- | --- | --- |
+| Problem statement alignment | Every role and module in the brief maps to a working route, listed in [Requirement coverage](#requirement-coverage). The 15-step [demo walkthrough](#demo-walkthrough) runs end to end on seeded data | `app/*`, `prisma/seed.ts` |
+| Security | bcrypt, signed Ed25519 offers, AES-256-GCM documents, server-side role and ownership checks, Zod validation, rate limits, security headers, hash-chained audit ledger, PII kept away from the LLM | `auth.ts`, `lib/crypto.ts`, `lib/access.ts`, `lib/offer-access.ts`, `lib/rate-limit.ts`, `lib/audit-ledger.ts`, `next.config.ts` |
+| Testing | 31 Vitest tests across 9 suites cover the security and business rules. CI runs lint, type check and tests on every push | `tests/*.test.ts`, `.github/workflows/ci.yml` |
+| Code quality | TypeScript `strict`, ESLint (Next.js config), small pure rule modules kept apart from I/O, `server-only` guards on secret-handling modules, one Prisma schema with migrations | `tsconfig.json`, `eslint.config.mjs`, `lib/*`, `prisma/migrations` |
+| Efficiency | Server Components by default (7 of 34 TSX files ship client JS), 26 database indexes and unique keys, narrow `select`s, parallel queries with `Promise.all`, serializable transactions only where state must stay consistent, no heavy chart or PDF library on the client | `prisma/schema.prisma`, `app/*/page.tsx` |
+| Accessibility | Semantic landmarks and labelled navigation, a skip link, a label on every form field, visible `:focus-visible` outlines, status shown with icon plus text, screen-reader text for animated counters, all motion off under `prefers-reduced-motion` | `app/layout.tsx`, `app/globals.css`, `components/count-up.tsx` |
+
+#### Security controls
+
+| Threat | Control | Code |
+| --- | --- | --- |
+| Password theft | bcrypt (cost 12), constant-time compare against a dummy hash when the account does not exist | `auth.ts` |
+| Brute force and abuse | Per-IP and per-account login limits, plus limits on uploads, PDF checks, reports, lookups, invites, replies and appeals | `lib/rate-limit.ts` |
+| Broken access control | Middleware gates each role's workspace, and every server action reloads the user and checks role and resource ownership | `middleware.ts`, `lib/access.ts`, `lib/offer-access.ts`, `lib/recruiter-access.ts` |
+| Forged or edited offers | Ed25519 signature over canonical fields and the PDF's SHA-256. Public key at `/api/companies/[id]/public-key` | `lib/crypto.ts` |
+| Document leaks | AES-256-GCM at rest, bound to its offer code, served only through an authorized route | `lib/crypto.ts`, `app/api/offers/[code]/document/route.ts` |
+| Tampered history | Hash-chained audit ledger with an integrity check that also finds a missing tail | `lib/audit-ledger.ts` |
+| Bad input | Zod schemas on form input, PDF size and page limits, identifiers normalized before storage | `app/**/actions.ts`, `lib/letter-input.ts` |
+| Privacy | Consent-scoped HR lookup with expiry and revocation, view log, five-person threshold on public insights, masked public blacklist | `lib/consent.ts`, `lib/insights.ts`, `lib/investigation-rules.ts` |
+| AI data exposure | Public checks send only signal codes. Private previews send only bounded pay amounts, never names, contacts or letter text. AI never decides a verdict alone | `lib/ai.ts`, `lib/ai-evidence.ts`, [AI usage](docs/AI_USAGE.md) |
+| Clickjacking and sniffing | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, strict referrer policy | `next.config.ts` |
+| Leaked secrets | Secrets only in environment variables, `.env.example` committed with no real values | `.env.example` |
+
+#### Test coverage
+
+| Suite | What it proves |
+| --- | --- |
+| `roles.test.ts` | Each role reaches only its own workspace. Only the candidate, the issuing company and platform admins can download a letter |
+| `crypto.test.ts` | Edits to pay or the document hash break the signature. Ciphertext opens only for its own offer |
+| `fraud-rules.test.ts` | Finds fee demands and lookalike domains, ignores "we never charge fees", and spots a reused scam template |
+| `consent.test.ts` | Grants cover only chosen offers and end at revocation or the exact expiry |
+| `offer-status.test.ts` | Status moves only in allowed order. The ledger detects edited history or a missing tail |
+| `investigation-rules.test.ts` | Reports about one scam group together, public entries are masked, blacklisting needs a reply step and two admins who did not report |
+| `insights.test.ts` | Small groups stay hidden, people are counted once, and published figures are rounded and stable |
+| `ai.test.ts` | Only bounded evidence leaves the server, and the rule path works with no key, a refusal or a network failure |
+| `rate-limit.test.ts` | Limits block per key and reopen after the window |
+
+Run them with `npm test` in `apps/hackathon`.
+
 ### Run the hackathon app
 
 Use Node.js 22 and a PostgreSQL database. In `apps/hackathon`, copy `.env.example` to `.env`, set `DATABASE_URL`, set `AUTH_SECRET` to a random secret and set `DOCUMENT_ENCRYPTION_KEY` to 32 random bytes encoded as 64 hexadecimal characters. Set `DEMO_MODE=true` for fictional data and `APP_URL` to the address you will use to open the app.
@@ -20,7 +65,7 @@ npm run seed
 npm run dev
 ```
 
-Open http://localhost:3000. Run `npm run lint`, `npm test`, and `npm run build` from the same directory.
+Open http://localhost:3000. Run `npm run lint`, `npx tsc --noEmit`, `npm test`, and `npm run build` from the same directory.
 
 ### Demo walkthrough
 
