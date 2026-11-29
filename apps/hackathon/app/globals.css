@@ -700,8 +700,3 @@ textarea {
 .loader-rings {
   color: var(--brand);
 }
-.route-loading {
-  min-height: 50vh;
-  display: grid;
-  place-items: center;
-}
