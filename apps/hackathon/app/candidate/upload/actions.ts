@@ -17,6 +17,7 @@ export type LetterPreview = {
   existingCode?: string;
   token?: string;
   companyId?: string;
+  aiPrefill?: boolean;
   fields?: { role: string; location: string; ctc: number | null; fixed: number | null; variable: number | null; joiningDate: string; expiresAt: string };
   risk?: { signals: Signal[]; score: number; highRisk: boolean };
 };
@@ -40,7 +41,8 @@ export async function previewLetter(_previous: LetterPreview, form: FormData): P
       create: { ownerId: user.id, ...data },
     });
     const { role, location, ctc, fixed, variable, joiningDate, expiresAt } = letter.fields;
-    return { token, companyId: letter.company?.id, fields: { role, location, ctc, fixed, variable, joiningDate, expiresAt },
+    return { token, companyId: letter.company?.id ?? letter.suggestedCompanyId, aiPrefill: letter.aiPrefill,
+      fields: { role, location, ctc, fixed, variable, joiningDate, expiresAt },
       risk: { score: letter.score, signals: letter.signals, highRisk: letter.highRisk } };
   } catch (error) {
     if (error instanceof InvalidLetter) return { error: error.message };
