@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/access";
 import { db } from "@/lib/db";
 import { registerCompany } from "./actions";
 import { InviteForm } from "./invite-form";
+import Link from "next/link";
 
 export default async function Company({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const user = await requireUser("COMPANY_ADMIN");
@@ -29,6 +30,7 @@ export default async function Company({ searchParams }: { searchParams: Promise<
         </form>
       </section>}
       {company && company.status === "VERIFIED" && <InviteForm />}
+      {company && <Link href="/company/audit" className="button button-outline justify-self-start">Company audit trail</Link>}
     </Workspace>
   );
 }

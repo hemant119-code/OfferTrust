@@ -105,6 +105,11 @@ enum OfferSource {
   UPLOADED_BY_CANDIDATE
 }
 
+enum WithdrawalActor {
+  CANDIDATE
+  COMPANY
+}
+
 model Offer {
   id                 String             @id @default(cuid())
   offerCode          String             @unique
@@ -128,6 +133,8 @@ model Offer {
   source             OfferSource        @default(ISSUED_BY_COMPANY)
   verificationStatus VerificationStatus @default(PENDING_VERIFICATION)
   offerStatus        OfferStatus        @default(OFFERED)
+  withdrawnBy        WithdrawalActor?
+  statusReason       String?
   signature          String?
   documentBytes      Bytes?
   documentSha256     String?
@@ -143,6 +150,26 @@ model Offer {
   @@index([companyId, createdAt])
   @@index([candidateEmail])
   @@index([documentSha256])
+}
+
+model AuditLedgerHead {
+  id       Int    @id
+  sequence Int
+  hash     String
+}
+
+model AuditEvent {
+  sequence   Int      @id
+  actorId    String?
+  entityType String
+  entityId   String
+  action     String
+  metadata   Json
+  prevHash   String
+  hash       String
+  at         DateTime
+
+  @@index([entityType, entityId, sequence])
 }
 
 model UploadDraft {

@@ -1,10 +1,11 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient, type Company, type User } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { demoAccounts } from "../lib/demo-accounts";
 import { encryptBytes, makeCompanyKeys, sha256, signOffer, type SignedFields } from "../lib/crypto";
 import { createOfferPdf } from "../lib/offer-pdf";
 import { demoPdf, demoSamples } from "../lib/demo-samples";
 import { extractOfferFields, reviewRules, summarizeRisk, templateSketch } from "../lib/fraud-rules";
+import { appendAudit } from "../lib/audit-ledger";
 
 const db = new PrismaClient();
 const day = 86_400_000;
@@ -65,7 +66,11 @@ async function seed() {
   const company = await db.company.findUniqueOrThrow({ where: { id: recruiter.companyId ?? "" } });
   if (!company.privateKeyEnc) throw new Error("Seeded Acme company lacks signing keys");
   await seedSignedOffer(recruiter, candidate, company, company.privateKeyEnc);
+  await seedRejectedOffer(recruiter, candidate, company);
+  await seedAuditSnapshots();
+}
 
+async function seedRejectedOffer(recruiter: User, candidate: User, company: Company) {
   const offerCode = "OT-2026-SCAM23";
   if (await db.offer.findUnique({ where: { offerCode }, select: { id: true } })) return;
   const lines = demoSamples["fee-demand-acme.pdf"];
@@ -87,6 +92,28 @@ async function seed() {
       fraudCase: { create: { reason: "Seeded example denied by the named company" } },
     },
   });
+}
+
+async function seedAuditSnapshots() {
+  await db.$transaction(async (transaction) => {
+    const [offers, events] = await Promise.all([
+      transaction.offer.findMany({
+        orderBy: { createdAt: "asc" },
+        select: { id: true, offerCode: true, verificationStatus: true, offerStatus: true },
+      }),
+      transaction.auditEvent.findMany({
+        where: { entityType: "OFFER" }, select: { entityId: true }, distinct: ["entityId"],
+      }),
+    ]);
+    const recorded = new Set(events.map(({ entityId }) => entityId));
+    for (const offer of offers) {
+      if (recorded.has(offer.id)) continue;
+      await appendAudit(transaction, {
+        actorId: null, entityType: "OFFER", entityId: offer.id, action: "OFFER_SNAPSHOT",
+        metadata: { code: offer.offerCode, verification: offer.verificationStatus, status: offer.offerStatus },
+      });
+    }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
 }
 
 async function seedSignedOffer(

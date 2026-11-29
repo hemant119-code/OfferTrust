@@ -34,6 +34,7 @@ All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page off
 6. To try organization enrollment, use `admin@newfield.test` with website `https://newfield.test`, official domain `newfield.test` and CIN `U12345MH2020PTC000006`. Approve it from `admin1@offertrust.test`. Sign back in as the company admin to create a single-use recruiter invitation.
 7. On `/verify`, upload the edited Acme sample to see the digest mismatch. Upload the fee-demand sample and Globex copy to see the rule signals and known-template match.
 8. As Ravi, go to **Upload an offer** and analyze the Initech sample. Confirm the details and submit it for review. Sign in as Initech HR (`hr@initech.test`), open **Review submitted letters**, and choose **Not issued by us** with a reason. Ravi sees **Rejected** and the reason. Platform admins see the resulting case and can download its evidence.
+9. As Ananya, choose **Manage offer** to accept a verified offer. Open its timeline to find the status change and ledger hash. As a platform admin, select **Verify ledger integrity** to validate the chain.
 
 ### Requirement coverage
 
@@ -45,7 +46,7 @@ All seeded accounts use `Demo@123`. With demo mode enabled, the sign-in page off
 | Public offer verification | `/verify`, `/verify/[code]` | Offer ID, signed PDF digest, expiry on read and unsigned-letter risk signals |
 | Candidate offers | `/candidate` | Compensation and owner-scoped PDF download |
 | Candidate uploads, fraud detection and recruiter review | `/candidate/upload`, `/hr/review`, `/admin` | PDF extraction and correction, duplicate file and template checks, recruiter decisions and evidence cases |
-| Offer lifecycle and audit trail | | Pending |
+| Offer lifecycle and audit trail | `/candidate/[code]`, `/hr`, `/company/audit`, `/admin` | Validated transitions, offer timelines, company-scoped events and hash-chain integrity |
 | Candidate consent and HR lookup | | Pending |
 | Fraud reports, blacklist and appeals | | Pending |
 | Transparency and placement analytics | `/coordinator` | Institution and registered candidate count only |
@@ -66,6 +67,8 @@ flowchart LR
 Credentials are hashed with bcrypt. Protected pages check the role at the route and reload account permissions on the server. Offer downloads require current ownership, company membership or platform administrator access. The AES-256-GCM ciphertext and SHA-256 document digest are stored in PostgreSQL. The digest is part of the Ed25519-signed payload. Public verification omits candidate and compensation details.
 
 Uploads support text-based PDFs up to 4 MB and 12 pages. The limit fits Vercel’s request body cap. Previewing stores one encrypted draft per candidate with a 30-minute submission window. A new preview replaces that candidate’s prior draft. Public PDF checks do not persist a document. The sample PDFs are fictional and can be regenerated with `npm run samples`.
+
+Offer mutations and their audit events commit in the same PostgreSQL transaction. The audit ledger hashes each event with the previous digest. Integrity checks also compare the final row against the stored ledger head to detect a missing tail. The demo seed records preexisting offers as snapshots.
 
 In the Vercel project, set the production `DATABASE_URL`, `AUTH_SECRET`, `DOCUMENT_ENCRYPTION_KEY`, and `APP_URL`. Set `DEMO_MODE=true` for the dedicated fictional demo database. Apply `npx prisma migrate deploy` and `npm run seed` with the same database URL, encryption key and app URL. Deploy from `apps/hackathon` with `vercel deploy --prod`. Verify `/api/health`, seeded sign-in and `/verify/OT-2026-ACME23` after deployment. [Vercel CLI deployment guide](https://vercel.com/docs/projects/deploy-from-cli)
 

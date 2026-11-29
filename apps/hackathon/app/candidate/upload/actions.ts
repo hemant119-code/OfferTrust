@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { fraudSignals, summarizeRisk, type Signal } from "@/lib/fraud-rules";
 import { analyzeLetter, InvalidLetter } from "@/lib/letter-analysis";
 import { allowRequest } from "@/lib/rate-limit";
+import { appendAudit } from "@/lib/audit-ledger";
 
 export type LetterPreview = {
   error?: string;
@@ -88,7 +89,7 @@ export async function submitLetter(_previous: { error?: string }, form: FormData
       const risk = summarizeRisk(signals);
       const claimed = await transaction.uploadDraft.deleteMany({ where: { ownerId: user.id, token, expiresAt: { gt: now } } });
       if (!claimed.count) return "This preview is no longer available. Analyze the PDF again.";
-      await transaction.offer.create({
+      const offer = await transaction.offer.create({
         data: {
           ...fields, offerCode, companyId, candidateId: user.id, candidateName: user.name, candidateEmail: user.email,
           source: "UPLOADED_BY_CANDIDATE", joiningDate: new Date(joiningDate), expiresAt: new Date(`${expiresAt}T23:59:59.999Z`),
@@ -100,6 +101,11 @@ export async function submitLetter(_previous: { error?: string }, form: FormData
             fraudCase: { create: { reason: risk.highRisk ? "High-risk document signals" : "Manual review required for this account" } },
           } : {}),
         },
+        select: { id: true },
+      });
+      await appendAudit(transaction, {
+        actorId: user.id, entityType: "OFFER", entityId: offer.id, action: "UPLOAD_SUBMITTED",
+        metadata: { code: offerCode, verification: "PENDING_VERIFICATION", risk: String(risk.score) },
       });
       return null;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
