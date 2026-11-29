@@ -45,11 +45,15 @@ export async function saveVisibility(form: FormData) {
   const user = await requireUser("CANDIDATE");
   const settings = z.object({
     visibility: z.enum(visibilityOptions), placement: z.literal("on").optional().transform(Boolean),
-  }).safeParse({ visibility: form.get("visibility"), placement: form.get("placement") ?? undefined });
+    insights: z.literal("on").optional().transform(Boolean),
+  }).safeParse({ visibility: form.get("visibility"), placement: form.get("placement") ?? undefined, insights: form.get("insights") ?? undefined });
   if (!settings.success) redirect(`${path}?error=1`);
   await db.candidateProfile.updateMany({
     where: { userId: user.id },
-    data: { offerVisibility: settings.data.visibility, shareWithPlacementCell: settings.data.placement },
+    data: {
+      offerVisibility: settings.data.visibility, shareWithPlacementCell: settings.data.placement,
+      contributeToInsights: settings.data.insights,
+    },
   });
   redirect(`${path}?saved=1`);
 }

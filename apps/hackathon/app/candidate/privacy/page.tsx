@@ -29,7 +29,7 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
   const now = new Date();
   const [params, profile, offers, requests, grants, views, companies] = await Promise.all([
     searchParams,
-    db.candidateProfile.findUnique({ where: { userId: user.id }, select: { offerVisibility: true, shareWithPlacementCell: true } }),
+    db.candidateProfile.findUnique({ where: { userId: user.id }, select: { offerVisibility: true, shareWithPlacementCell: true, contributeToInsights: true } }),
     db.offer.findMany({
       where: { candidateId: user.id, ...activeOfferFilter(now) }, select: { id: true, role: true, company: { select: { brandName: true } } },
       orderBy: { createdAt: "desc" },
@@ -65,7 +65,13 @@ export default async function PrivacyPage({ searchParams }: { searchParams: Prom
             <input className="w-auto min-h-0" type="checkbox" name="placement" defaultChecked={profile?.shareWithPlacementCell} />
             Share with my placement cell
           </label>
-          <button className="button justify-self-start">Save visibility</button>
+          <small className="muted -mt-2">Your coordinator sees your verified offers and their status.</small>
+          <label className="flex items-center">
+            <input className="w-auto min-h-0" type="checkbox" name="insights" defaultChecked={profile?.contributeToInsights} />
+            Contribute anonymously to public compensation insights
+          </label>
+          <small className="muted -mt-2">Off unless you turn it on. Only verified offers count, and a group is published only with at least 5 people. <Link href="/insights" className="underline">See insights</Link></small>
+          <button className="button justify-self-start">Save privacy choices</button>
         </form>
       </section>
       <section className="card stack">

@@ -67,6 +67,7 @@ async function seed() {
   if (!company.privateKeyEnc) throw new Error("Seeded Acme company lacks signing keys");
   await seedSignedOffer(recruiter, candidate, company, company.privateKeyEnc);
   await seedRejectedOffer(recruiter, candidate, company);
+  await seedCohort(passwordHash);
   await seedAuditSnapshots();
   await seedInvestigations(candidate);
 }
@@ -151,6 +152,70 @@ async function seedAuditSnapshots() {
       });
     }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 });
+}
+
+/**
+ * Fictional graduating cohort with signed offers, so insights and the coordinator dashboard have enough people to
+ * clear the five-contributor threshold. Initech stays below it on purpose to show that small employers are not named.
+ */
+async function seedCohort(passwordHash: string) {
+  if (await db.user.findUnique({ where: { email: "student01@northfield.test" }, select: { id: true } })) return;
+  const institutions = await db.institution.findMany({ select: { id: true, domain: true } });
+  const institution = (domain: string) => institutions.find((row) => row.domain === domain)!.id;
+  const issuers = await Promise.all(["priya.hr@acme.test", "hr@globex.test", "hr@initech.test"].map((email) =>
+    db.user.findUniqueOrThrow({ where: { email }, include: { company: true } })));
+  const [acme, globex, initech] = issuers;
+  const plans = [
+    { issuer: acme, role: "Software Development Engineer", location: "Pune", base: 1_400_000, step: 50_000 },
+    { issuer: globex, role: "Data Analyst", location: "Bengaluru", base: 800_000, step: 60_000 },
+    { issuer: initech, role: "Graduate Operations Associate", location: "Pune", base: 520_000, step: 40_000 },
+  ];
+  const first = ["Aarav", "Diya", "Kabir", "Meera", "Ishaan", "Sara", "Vihaan", "Anika", "Reyansh", "Tara", "Arjun", "Nisha",
+    "Dev", "Pooja", "Rohan", "Zoya", "Yash", "Kavya", "Neel", "Riya", "Omkar", "Sneha", "Farhan", "Leela"];
+  const now = Date.now();
+  for (let index = 1; index <= first.length; index++) {
+    const northfield = index <= 16;
+    const user = await db.user.create({
+      data: {
+        name: `${first[index - 1]} ${northfield ? "N." : "R."}`, passwordHash, role: "CANDIDATE",
+        email: `student${String(index).padStart(2, "0")}@${northfield ? "northfield" : "riverside"}.test`,
+        institutionId: institution(northfield ? "northfield.test" : "riverside.test"),
+        candidate: { create: {
+          candidateCode: `CAND-${northfield ? "NF" : "RV"}${100 + index}`, skills: ["SQL"],
+          shareWithPlacementCell: index !== 5 && index !== 13, contributeToInsights: index % 4 !== 0,
+        } },
+      },
+    });
+    const plan = plans[index <= 10 ? 0 : index <= 18 ? 1 : 2];
+    const offers = [{ plan, ctc: plan.base + ((index * 37) % 9) * plan.step }];
+    // Two analysts also hold an engineering offer they declined, so one person can count in two groups.
+    if (index === 11 || index === 12) offers.push({ plan: plans[0], ctc: plans[0].base + index * 20_000 });
+    for (const [offerIndex, offer] of offers.entries()) {
+      const company = offer.plan.issuer.company!;
+      const status = offerIndex === 1 ? "DECLINED" : index === 7 ? "WITHDRAWN" : index % 5 === 0 ? "JOINED"
+        : index % 3 === 0 || index % 4 === 1 ? "ACCEPTED" : index % 7 === 0 ? "DECLINED" : "OFFERED";
+      const createdAt = new Date(now - (100 - index * 3 - offerIndex) * day);
+      const fixed = Math.round(offer.ctc * 0.88 / 10_000) * 10_000;
+      const fields: SignedFields = {
+        offerCode: `OT-2026-C${String(index).padStart(2, "0")}${offerIndex ? "B" : "A"}`, companyId: company.id,
+        issuedById: offer.plan.issuer.id, candidateEmail: user.email, candidateName: user.name,
+        role: offer.plan.role, location: offer.plan.location, ctc: offer.ctc, fixed, variable: offer.ctc - fixed,
+        joiningBonus: 0, currency: "INR", createdAt, joiningDate: new Date(now + 60 * day),
+        expiresAt: new Date(now + 30 * day), documentSha256: null,
+      };
+      const pdf = await createOfferPdf(fields, company, process.env.APP_URL ?? "http://localhost:3000");
+      fields.documentSha256 = sha256(pdf);
+      await db.offer.create({
+        data: {
+          ...fields, candidateId: user.id, verificationStatus: "VERIFIED", offerStatus: status,
+          withdrawnBy: status === "WITHDRAWN" ? "COMPANY" : null,
+          statusReason: status === "WITHDRAWN" ? "Fictional demo: role closed after budget review." : null,
+          signature: signOffer(fields, { registrationId: company.registrationId, privateKeyEnc: company.privateKeyEnc! }),
+          documentBytes: encryptBytes(pdf, `offer:${fields.offerCode}`),
+        },
+      });
+    }
+  }
 }
 
 async function seedSignedOffer(

@@ -18,6 +18,7 @@ export function Workspace({ user, title, children }: {
         <nav className="stack" aria-label="Workspace">
           <Link href="/cases" className="underline">Reports and cases</Link>
           <Link href="/blacklist" className="underline">Public blacklist</Link>
+          <Link href="/insights" className="underline">Platform insights</Link>
         </nav>
         <form action={async () => {
           "use server";
